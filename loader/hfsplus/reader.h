@@ -21,7 +21,11 @@ enum hfs_result {
     HFS_UNSUPPORTED,
     HFS_IO,
     HFS_TOO_LARGE,
-    HFS_NOT_UNMOUNTED
+    HFS_NOT_UNMOUNTED,
+    HFS_VOLUME_FORMAT,
+    HFS_VOLUME_INCONSISTENT,
+    HFS_VOLUME_GEOMETRY,
+    HFS_VOLUME_READ
 };
 
 struct hfs_volume {

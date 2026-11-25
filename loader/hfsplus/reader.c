@@ -140,14 +140,14 @@ enum hfs_result hfs_open(struct hfs_volume *v, const struct hfs_disk *d)
     }
     uint8_t header[512];
     if (partition_bytes < 1536)
-        return HFS_INVALID;
+        return HFS_VOLUME_GEOMETRY;
     if (!d->read(d->context, v->offset + 1024, header, sizeof(header)))
-        return HFS_IO;
+        return HFS_VOLUME_READ;
     if (memcmp(header, "H+", 2) || be16(header + 2) != 4)
-        return HFS_UNSUPPORTED;
+        return HFS_VOLUME_FORMAT;
     uint32_t attributes = be32(header + 4);
     if (attributes & ((1u << 11) | (1u << 14)))
-        return HFS_UNSUPPORTED;
+        return HFS_VOLUME_INCONSISTENT;
     if (!(attributes & (1u << 8)))
         return HFS_NOT_UNMOUNTED;
     v->block_size = be32(header + 40);
@@ -155,7 +155,7 @@ enum hfs_result hfs_open(struct hfs_volume *v, const struct hfs_disk *d)
     v->blocks = be32(header + 44);
     if (v->block_size < 512 || (v->block_size & (v->block_size - 1)) || !v->blocks ||
         (uint64_t)v->blocks * v->block_size > partition_bytes)
-        return HFS_INVALID;
+        return HFS_VOLUME_GEOMETRY;
     return HFS_OK;
 }
 

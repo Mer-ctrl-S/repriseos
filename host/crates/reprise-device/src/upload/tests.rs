@@ -605,10 +605,35 @@ fn mac_format_error_reaches_the_caller_and_preserves_diagnostics() {
     put(&mut diagnostics, 24, 27);
     let mut logs = vec![];
     diagnostics::log_storage(&diagnostics, &mut |s| logs.push(s)).unwrap();
-    assert!(logs
-        .last()
-        .unwrap()
-        .contains("Apple Partition Map detected"));
+    assert_eq!(
+        logs.last().unwrap(),
+        "Layout validation: Apple Partition Map detected (check 27, partition 0)"
+    );
+}
+
+#[test]
+fn hfs_failure_identifies_the_failed_storage_check() {
+    let mut raw = status(512, COMPLETE, &[0; 32]).raw;
+    put(&mut raw, 28, (-346i32) as u32);
+    let mut bulk = InspectionFake {
+        raw,
+        commands: vec![],
+        save_sectors: None,
+    };
+    let error = inspect_bulk(
+        &mut bulk,
+        &[7; 16],
+        512,
+        Some(std::path::Path::new("diagnostics")),
+        &mut |_| {},
+    )
+    .unwrap_err()
+    .to_string();
+    assert!(
+        error.contains("HFS+ catalog requires extents-overflow support"),
+        "{error}"
+    );
+    assert_eq!(bulk.save_sectors, Some(true));
 }
 
 #[test]
