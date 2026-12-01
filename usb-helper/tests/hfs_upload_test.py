@@ -192,6 +192,71 @@ static void test_extent_diagnostics(void)
     assert(validate_fork(fork, CATALOG_EXTENTS, CATALOG_OVERFLOW) == CATALOG_EXTENTS);
 }
 
+static void test_volume_attributes(void)
+{
+    memset(media, 0, sizeof(media));
+    memcpy(media, "ER", 2);
+    w16(media + 2, 512);
+    w32(media + 4, sizeof(media) / 512);
+
+    uint8_t *entry = media + 512;
+    memcpy(entry, "PM", 2);
+    w32(entry + 4, 1);
+    w32(entry + 8, 8);
+    w32(entry + 12, sizeof(media) / 512 - 8);
+    memcpy(entry + 48, "Apple_HFS", 10);
+
+    uint8_t *volume = media + 4096;
+    uint8_t *primary = volume + 1024;
+    uint8_t *alternate = media + sizeof(media) - 1024;
+    memcpy(primary, "H+", 2);
+    w16(primary + 2, 4);
+    w32(primary + 40, 4096);
+    w32(primary + 44, sizeof(media) / 4096 - 1);
+    w64(primary + BITMAP, 2);
+    w32(primary + BITMAP + 12, 1);
+    w32(primary + BITMAP + 16, 1);
+    w32(primary + BITMAP + 20, 1);
+    w64(primary + CATALOG, 8192);
+    w32(primary + CATALOG + 12, 2);
+    w32(primary + CATALOG + 16, 2);
+    w32(primary + CATALOG + 20, 2);
+
+    uint8_t *node = volume + 8192;
+    node[8] = 1;
+    w16(node + 10, 3);
+    w32(node + 24, 1);
+    w32(node + 28, 1);
+    w16(node + 32, 4096);
+    w32(node + 36, 2);
+    w32(node + 52, 6);
+
+    /* The alternate header can still have the unmount bit cleared. */
+    const uint32_t clean = 0x80000900;
+    memcpy(alternate, primary, 512);
+    w32(alternate + 4, 0x80000800);
+
+    const struct {
+        uint32_t attributes;
+        int expected;
+    } cases[] = {
+        {clean, 0},
+        {clean | (1u << 7), 0},
+        {clean | (1u << 9) | (1u << 10) | CNIDS_REUSED | (1u << 29), 0},
+        {clean & ~(1u << 8), NOT_UNMOUNTED},
+        {clean | (1u << 14), VOL_INCONSISTENT},
+        {clean | (1u << 15), VOL_PROTECTED},
+        {clean | (1u << 30), VOL_PROTECTED},
+    };
+
+    uint64_t start, end, free_bytes;
+    for (unsigned i = 0; i < sizeof(cases) / sizeof(cases[0]); ++i) {
+        w32(primary + 4, cases[i].attributes);
+        int result = hfs_upload_mount(sizeof(media) / 512, &start, &end, &free_bytes);
+        assert(result == cases[i].expected);
+    }
+}
+
 int main(void)
 {
     disk.bytes = sizeof(media);
@@ -199,6 +264,7 @@ int main(void)
     test_catalog_compare_type();
     test_catalog_ids();
     test_extent_diagnostics();
+    test_volume_attributes();
     return 0;
 }
 """

@@ -272,7 +272,7 @@ int hfs_upload_mount(uint64_t sectors, uint64_t *start, uint64_t *end,
         return ALT_READ;
     if (memcmp(alt, header, 4) || memcmp(alt + 40, header + 40, 8))
         return ALT_MISMATCH;
-    if (u32(header + 4) & ((1u << 7) | (1u << 15) | (1u << 30)))
+    if (u32(header + 4) & ((1u << 15) | (1u << 30)))
         return VOL_PROTECTED;
     if (u32(header + 48) > vol.blocks)
         return VOL_FREE_BLOCKS;
