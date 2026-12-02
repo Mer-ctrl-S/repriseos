@@ -28,6 +28,7 @@ static struct {
 } batch[HFS_BATCH];
 static uint64_t data_start, data_end;
 static char temporary[64];
+static bool swept_staging;
 static struct sha256 hash;
 
 /* Enabled only after the partition layout and mounted volume agree. */
@@ -151,9 +152,13 @@ static char tree[256];
 /* An unfinished upload of any earlier session: /.reprise-<32 hex>.part. */
 static bool staged_name(const char *name)
 {
-    size_t n = strlen(name);
-    return n > 9 + 5 && !strncasecmp(name, ".reprise-", 9) &&
-           !strcasecmp(name + n - 5, ".part");
+    if (strlen(name) != 9 + 32 + 5 || strncasecmp(name, ".reprise-", 9) ||
+        strcasecmp(name + 9 + 32, ".part"))
+        return false;
+    for (unsigned i = 9; i < 9 + 32; ++i)
+        if (!strchr("0123456789abcdefABCDEF", name[i]))
+            return false;
+    return true;
 }
 
 /* The companion loader and the firmware image: the folder of later releases first,
@@ -206,6 +211,22 @@ static int first_child(size_t length, bool staged, unsigned skip)
         kind = -2;
     }
     return kind;
+}
+
+static unsigned remove_staged_files(void)
+{
+    unsigned bits = 0, skip = 0;
+    for (int kind; (kind = first_child(0, true, skip)) >= 0;) {
+        if (kind == 1) {
+            skip++;
+        } else if (remove(tree)) {
+            skip++;
+            bits |= 128;
+        } else {
+            bits |= 8;
+        }
+    }
+    return bits;
 }
 
 /* Deletes what it can below tree[length], skipping the firmware files and anything
@@ -268,15 +289,7 @@ static void remove_installation(void)
             left = true;
     if (had)
         *bits |= left ? 64 : 4;
-    unsigned skip = 0;
-    for (int kind; (kind = first_child(0, true, skip)) >= 0; tree[0] = 0) {
-        if (kind != 0 || remove(tree)) {
-            skip++;
-            *bits |= 128;
-        } else {
-            *bits |= 8;
-        }
-    }
+    *bits |= remove_staged_files();
     writes_enabled = false;
 }
 
@@ -487,6 +500,10 @@ void upload_start(void)
         if (!current.size)
             begin_readback();
         return;
+    }
+    if (!swept_staging) {
+        remove_staged_files();
+        swept_staging = true;
     }
     fd = open(temporary, O_WRONLY | O_CREAT | O_EXCL, 0666);
     if (fd < 0) {
