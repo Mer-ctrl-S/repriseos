@@ -17,23 +17,10 @@ struct osos_string {
     char *data;
 };
 
-static inline void osos_string_init(struct osos_string *string, const char *text)
-{
-    typedef void (*fn)(struct osos_string *, const char *);
-    ((fn)OSOS_STRING_INIT)(string, text);
-}
-
 static inline void osos_string_destroy(struct osos_string *string)
 {
     typedef void (*fn)(struct osos_string *);
     ((fn)OSOS_STRING_DESTROY)(string);
-}
-
-/* Find or insert a name in the global resource-name map and return its ID slot. */
-static inline uint32_t *osos_resource_name_slot(const struct osos_string *name)
-{
-    typedef uint32_t *(*fn)(void *, const struct osos_string *);
-    return ((fn)OSOS_RESOURCE_NAME_SLOT)((void *)OSOS_RESOURCE_NAME_MAP, name);
 }
 
 /* Copy resource data into the bank's override map. */
@@ -42,13 +29,6 @@ static inline void osos_resource_set(void *bank, uint32_t type, uint32_t id,
 {
     typedef void (*fn)(void *, uint32_t, uint32_t, const void *, uint32_t);
     ((fn)OSOS_RESOURCE_SET)(bank, type, id, data, size);
-}
-
-/* Advance an active resource enumeration; ROM banks enumerate the stock index. */
-static inline const void *osos_resource_next(void *bank, uint32_t *id, uint32_t *size)
-{
-    typedef const void *(*fn)(void *, uint32_t *, uint32_t *);
-    return ((fn)OSOS_RESOURCE_NEXT)(bank, id, size);
 }
 
 static inline void *osos_resource_get(void *bank, uint32_t type, uint32_t id,
