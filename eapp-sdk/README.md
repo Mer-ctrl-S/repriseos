@@ -2,7 +2,7 @@
 
 The SDK for apps and games on Apple's eApp host, the runtime in the iPod Classic 2.0.5 firmware behind the iPod games from iTunes. An app reaches the host through the image's import list by interface name, as Apple's games do. Packages run under RepriseOS, where the Homebrew extension lists them under Extras, and from `iPod_Control/games_RO/<id>/` on any 2.0.5 firmware that skips the game signature check.
 
-A copy of the Revola eApp SDK at `48a6e620a0a8` (SDK 2.26), with the package paths under `/Reprise`. The drawing calls come from `abdb61af2726` (SDK 2.30). The photo album lookup comes from `962ff612ecd1` (SDK 2.27), and the genre order from `5cad10e9bfe8` (SDK 2.29). [LICENSE-MIT](LICENSE-MIT), [COPYING](COPYING) and [NOTICE](NOTICE) come with it.
+The licences are [LICENSE-MIT](LICENSE-MIT) and [COPYING](COPYING). [NOTICE](NOTICE) lists the sources.
 
 ## Layout
 
@@ -11,7 +11,7 @@ A copy of the Revola eApp SDK at `48a6e620a0a8` (SDK 2.26), with the package pat
 | the root | The headers an app includes (`eapp.h` and the `eapp_*.h` beside it), `eapp.mk`, and `eapp-pack` with its Python module `eapp_package.py` |
 | `runtime/` | The runtime linked into every image: startup, import list, host calls, drawing |
 | `include/` | The Khronos OpenGL ES 1.1 headers |
-| `firmware/` | The symbols header copied from the Revola reversing repository: host interface ids, types and image limits |
+| `firmware/` | The firmware symbols header: host interface ids, types and image limits |
 | `examples/` | Example apps |
 | `tests/` | Host checks of the runtime against stand-ins for the host and of `eapp-pack`; `tests/device/` holds apps that check what only an iPod shows |
 | `docs/` | How to write and package an app |

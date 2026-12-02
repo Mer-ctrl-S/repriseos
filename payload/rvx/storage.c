@@ -1,11 +1,12 @@
 /* SPDX-License-Identifier: GPL-3.0-only
- * Adapted from RevolaOS, copyright 2026 The RevolaOS Authors.
+ * Copyright 2026 the RepriseOS and RevolaOS authors.
  */
 
 /* What kind of disk the iPod has, from its ATA IDENTIFY data.
  *
- * The flash markers follow Rockbox firmware/export/ata.h ata_disk_isssd. Rockbox
- * is GPL-2.0-or-later; this version is GPL-3.0-only. */
+ * The flash markers follow Rockbox firmware/export/ata.h ata_disk_isssd
+ * (Copyright (C) 2002 by Alan Korr). Modified by the RepriseOS and RevolaOS
+ * authors, 2026. Rockbox is GPL-2.0-or-later; this version is GPL-3.0-only. */
 
 #include <stdint.h>
 

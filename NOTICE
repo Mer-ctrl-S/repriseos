@@ -1,0 +1,40 @@
+RepriseOS
+Copyright (C) lgreitis and RepriseOS contributors. GPL-3.0-only.
+The contributors are recorded in this repository's git history.
+
+The RVX runtime in payload/rvx/, the RVX SDK in rvx-sdk/ and the eApp SDK in
+eapp-sdk/ are by the RepriseOS and RevolaOS authors. rvx-sdk/NOTICE and
+eapp-sdk/NOTICE describe the SDKs.
+
+Files that carry an "Adapted from" or copyright header keep that header.
+
+Third-party work included or built upon:
+
+- Rockbox (https://github.com/Rockbox/rockbox), GPL-2.0-or-later.
+  - The bootloader, dual-boot installer and uninstaller, and hardware drivers
+    are built from source at the commit in dependencies.lock, with the patches
+    in patches/rockbox/.
+  - The USB helper is built on Rockbox. Its initialization is adapted from
+    bootloader/ipod-s5l87xx.c, Copyright (C) 2005 Dave Chapman.
+  - The panic screen's I2C sequence follows
+    firmware/target/arm/s5l8702/i2c-s5l8702.c, Copyright (C) 2009 Bertrik
+    Sikken.
+  - The disk check's flash markers follow firmware/export/ata.h
+    ata_disk_isssd, Copyright (C) 2002 Alan Korr.
+- wInd3x (https://github.com/freemyipod/wInd3x) by Serge "q3k" Bazanski: the
+  BootROM exploit, DFU protocol and payload assembler code ported from Go to
+  Rust in host/crates/reprise-device.
+- giek2000 (https://github.com/giek2000/ipod-classic-firmware-research): iPod
+  firmware research.
+- Khronos OpenGL ES 1.1 and KHR platform headers
+  (https://github.com/KhronosGroup/OpenGL-Registry,
+  https://github.com/KhronosGroup/EGL-Registry): eapp-sdk/include/. MIT and
+  Apache-2.0.
+- Lucide Icons (https://github.com/lucide-icons/lucide): the NES gamepad icon.
+  ISC, see nes/assets/COPYING.LUCIDE.
+- doom/setup.py fetches DoomGeneric and the Doom shareware WAD at build time.
+  nes/setup.py fetches InfoNES at build time. Their licences come with those
+  downloads.
+
+No Apple firmware ships in this repository or its builds. Building reads the
+firmware from an IPSW the user supplies.

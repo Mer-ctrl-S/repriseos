@@ -9,7 +9,7 @@
 #include "../../rvx-sdk/rv_debug.h"
 #include "../../rvx-sdk/reprise.h"
 
-/* RVX format 1 and RVMF version 4, as emitted by Revola SDK 1.89. */
+/* RVX format 1 and RVMF version 4, as emitted by RVX SDK 1.89. */
 struct rvx_header {
     uint32_t magic, format, sdk_api, firmware, manifest_bytes, entries, hash;
 };

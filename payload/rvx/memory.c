@@ -1,5 +1,5 @@
 /* SPDX-License-Identifier: GPL-3.0-only
- * Adapted from RevolaOS, copyright 2026 The RevolaOS Authors.
+ * Copyright 2026 the RepriseOS and RevolaOS authors.
  */
 
 /* After the library import Apple grows the shared block cache (audio read-ahead,
