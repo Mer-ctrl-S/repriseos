@@ -398,6 +398,31 @@ extern struct storage_result test_storage;
                 check=True,
             )
 
+    def test_staged_file_cleanup(self):
+        for mode in [1, 2, 3]:
+            with (
+                self.subTest(mode=mode),
+                tempfile.TemporaryDirectory(dir=self.root) as tmp,
+            ):
+                root = Path(tmp)
+                stale = root / ".REPRISE-FF112233445566778899aabbccddeeff.PART"
+                stale.touch()
+                keep = [
+                    root / ".reprise-notes.part",
+                    root / (".reprise-" + "g" * 32 + ".part"),
+                    root / (".reprise-" + "a" * 32 + ".part"),
+                ]
+                keep[0].touch()
+                keep[1].touch()
+                keep[2].mkdir()
+                subprocess.run(
+                    [self.root / "file-test", "1", str(mode), "0", "0"],
+                    cwd=root,
+                    check=True,
+                )
+                self.assertEqual(stale.exists(), mode == 2)
+                self.assertTrue(all(path.exists() for path in keep))
+
     def test_theme_upload_creates_parent_directories(self):
         self.run_file(65537, True, False, 0, "/themes/dark/theme.bin")
 
