@@ -1,6 +1,6 @@
 # RepriseOS RVX SDK
 
-An extension is a set of modules built for a firmware target and packed into one `.rvx` file. The SDK holds the headers, linker script, Make include and packer it needs. Apps and games run on Apple's eApp host and build against the [game SDK](../../game-sdk/).
+An extension is a set of modules built for a firmware target and packed into one `.rvx` file. The SDK holds the headers, linker script, Make include and packer it needs. Apps and games run on Apple's eApp host and build against the [eApp SDK](../../eapp-sdk/).
 
 | Page | Contents |
 |---|---|

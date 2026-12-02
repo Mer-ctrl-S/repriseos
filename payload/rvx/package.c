@@ -4,7 +4,7 @@
 #include "cfw.h"
 #include "osos.h"
 #include "store.h"
-#include "../../game-sdk/runtime/native_directory.h"
+#include "directory.h"
 #include "../../rvx-sdk/rv_api.h"
 #include "../../rvx-sdk/rv_debug.h"
 #include "../../rvx-sdk/reprise.h"
