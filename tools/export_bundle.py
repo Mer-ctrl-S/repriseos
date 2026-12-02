@@ -16,6 +16,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from patching.recipes import INTERFACE, fingerprint
 
 ROOT = Path(__file__).resolve().parents[1]
+MINIMUM_INSTALLER_VERSION = "0.3.2"
 
 
 def nor_descriptor(build_dir, image):
@@ -77,7 +78,9 @@ def main():
     parser.add_argument("--build", type=Path, default=ROOT / "build")
     parser.add_argument("--helper", type=Path, required=True)
     parser.add_argument("--version", required=True)
-    parser.add_argument("--minimum-installer-version", default="0.2.8")
+    parser.add_argument(
+        "--minimum-installer-version", default=MINIMUM_INSTALLER_VERSION
+    )
     parser.add_argument("--out", type=Path, required=True)
     args = parser.parse_args()
     export(
