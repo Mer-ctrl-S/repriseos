@@ -16,7 +16,7 @@ own identity in its companion.
 
 ## RVX extensions
 
-RepriseOS 0.4.0 supports RVX API 1.89. Connect the iPod, let it mount, then choose
+RepriseOS 0.4.0 supports RVX extensions. Connect the iPod, let it mount, then choose
 **Manage extensions** in RepriseOS Installer 0.3.0 to install from the
 [extension catalog](https://repriseos.com/extensions/). Choose **Restart iPod** to load your changes.
 
