@@ -40,10 +40,11 @@ class LayoutTests(unittest.TestCase):
             for line in patch.splitlines()
             if line.startswith("+") and not line.startswith("+++")
         )
+        read_function = added.index("static int nested_read")
+        guard = added.rindex("#if", 0, read_function)
         mount = added[
-            added.index("static int nested_read") : added.index(
-                "\n#endif", added.index("static int nested_read")
-            )
+            guard : added.index("#endif", added.index("*slot = p.slot;", read_function))
+            + len("#endif")
         ]
         (root / "layout.c").write_text(
             """
@@ -101,6 +102,9 @@ static int ata_read_sectors(uint32_t lba, unsigned count, void *out) {
             + """
 #define IF_MV(a, b)
 #define IF_MD_DRV(x) 0
+#define IPOD_6G
+#define BOOTLOADER
+#define IPOD_CFW_FILE_BOOT
 struct partinfo { uint32_t start, size; unsigned type; };
 struct storage_info { unsigned sector_size; uint64_t num_sectors; };
 static unsigned disk_sector_multiplier[1];
@@ -488,6 +492,34 @@ unsigned rejected_partition(void) { return layout.failed_partition; }
         self.assert_helper_and_mount(sectors, 500118191, None)
         struct.pack_into("<I", bpb, 28, 6)
         self.assert_helper_and_mount(sectors, 500118192, None)
+
+    def test_issue6_displaced_fat32(self):
+        sectors = self.nested_image()
+        self.assert_helper_and_mount(sectors, 234441648, (395768, 234441208))
+
+        sectors[393720] = bytearray(512)
+        self.assert_helper_and_mount(sectors, 234441648, None)
+
+        primary = sectors[395768]
+        struct.pack_into("<H", primary, 50, 6)
+        backup = 395768 + 6 * 8
+        sectors[backup] = primary.copy()
+        self.assertFalse(self.discover_map(sectors))
+
+        def boot_mounts():
+            lbas = (ctypes.c_uint32 * len(sectors))(*sectors)
+            return self.lib.mount_map(
+                lbas, b"".join(sectors.values()), len(sectors), 234441648, 0
+            )
+
+        self.assertEqual(boot_mounts(), 1)
+        self.assertEqual(self.lib.selected_start(), 395768)
+        self.assertEqual(self.lib.selected_end(), 234441208)
+        sectors[backup][13] ^= 1
+        self.assertEqual(boot_mounts(), 0)
+        sectors[backup] = primary.copy()
+        sectors[394224] = bytearray(b"X" * 512)
+        self.assertEqual(boot_mounts(), 0)
 
     def test_mac_nested_layout_and_sector_units(self):
         for mult in [1, 2, 4, 8]:

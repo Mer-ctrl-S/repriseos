@@ -1,5 +1,5 @@
 diff --git a/firmware/common/disk.c b/firmware/common/disk.c
-index 4a660eb705..d8d39435f1 100644
+index 4a660eb705..2f81b4b95d 100644
 --- a/firmware/common/disk.c
 +++ b/firmware/common/disk.c
 @@ -29,6 +29,9 @@
@@ -12,7 +12,7 @@ index 4a660eb705..d8d39435f1 100644
  
  #if defined(HAVE_BOOTDATA) && !defined(SIMULATOR) && !defined(BOOTLOADER)
  #include "bootdata.h"
-@@ -389,6 +392,48 @@ bool disk_partinfo(int partition, struct partinfo *info)
+@@ -389,6 +392,53 @@ bool disk_partinfo(int partition, struct partinfo *info)
      return true;
  }
  
@@ -42,8 +42,13 @@ index 4a660eb705..d8d39435f1 100644
 +    uint8_t outer[512] __attribute__((aligned(32)));
 +    uint8_t bpb[512] __attribute__((aligned(32)));
 +    struct ipod_nested_partition p;
++#ifdef IPOD_CFW_FILE_BOOT
++    const bool boot_recovery = true;
++#else
++    const bool boot_recovery = false;
++#endif
 +    if (nested_read(&drive, 0, 1, false, outer) ||
-+        !ipod_nested_find(outer, info.num_sectors, nested_read, &drive, &p, bpb) ||
++        !ipod_nested_find(outer, info.num_sectors, nested_read, &drive, boot_recovery, &p, bpb) ||
 +        fat_mount(IF_MV(volume,) IF_MD(drive,) p.start))
 +        return false;
 +    for (unsigned i = 0; i < 4; ++i) {
@@ -61,7 +66,7 @@ index 4a660eb705..d8d39435f1 100644
  int disk_mount(int drive)
  {
      int mounted = 0; /* reset partition-on-drive flag */
-@@ -482,6 +527,17 @@ int disk_mount(int drive)
+@@ -482,6 +532,17 @@ int disk_mount(int drive)
  #endif /* MAX_VIRT_SECTOR_SIZE */
          }
  
@@ -81,10 +86,10 @@ index 4a660eb705..d8d39435f1 100644
              ata_set_phys_sector_mult(disk_sector_multiplier[IF_MD_DRV(drive)]);
 diff --git a/firmware/include/ipod_nested.h b/firmware/include/ipod_nested.h
 new file mode 100644
-index 0000000000..ae3cdb8135
+index 0000000000..1b52e9ede8
 --- /dev/null
 +++ b/firmware/include/ipod_nested.h
-@@ -0,0 +1,130 @@
+@@ -0,0 +1,167 @@
 +/* SPDX-License-Identifier: GPL-2.0-or-later */
 +#ifndef IPOD_NESTED_H
 +#define IPOD_NESTED_H
@@ -148,10 +153,42 @@ index 0000000000..ae3cdb8135
 +    return *relative && *count;
 +}
 +
++static bool nested_blank(const uint8_t *sector)
++{
++    for (unsigned i = 0; i < 512; ++i)
++        if (sector[i])
++            return false;
++    return true;
++}
++
++/* Confirm the displaced primary boot sector against its backup before mounting. */
++static bool nested_aligned_boot(uint64_t start, uint64_t declared, uint64_t total,
++                                ipod_nested_read read_sector, void *context,
++                                uint8_t *boot)
++{
++    const unsigned mult = 8;
++    if (declared >= start || start >= total || start > UINT32_MAX ||
++        read_sector(context, declared, mult, true, boot) || !nested_blank(boot) ||
++        read_sector(context, start, mult, true, boot))
++        return false;
++
++    uint32_t hidden = nested_u32(boot + 28), count = nested_u32(boot + 32);
++    uint64_t end = start + (uint64_t)count * mult;
++    if ((hidden && hidden != 2048 / mult && hidden != start / mult) ||
++        end > total || end > UINT32_MAX || !nested_fat32(boot, mult, hidden, count))
++        return false;
++    unsigned reserved = boot[14] | (unsigned)boot[15] << 8;
++    unsigned backup = boot[50] | (unsigned)boot[51] << 8;
++    uint8_t copy[512] __attribute__((aligned(32)));
++    return backup && backup < reserved &&
++           !read_sector(context, start + backup * mult, mult, true, copy) &&
++           nested_signature(copy) && !memcmp(boot + 11, copy + 11, 79);
++}
++
 +/* Apple USB exposes the region after the firmware partition as a disk.
 + * It can contain a FAT32 volume directly or a partitioned disk. */
 +static bool ipod_nested_find(const uint8_t *outer, uint64_t total,
-+                             ipod_nested_read read_sector, void *context,
++                             ipod_nested_read read_sector, void *context, bool boot_recovery,
 +                             struct ipod_nested_partition *result, uint8_t *bpb)
 +{
 +    if (!nested_signature(outer))
@@ -188,9 +225,14 @@ index 0000000000..ae3cdb8135
 +
 +        uint64_t start = base;
 +        uint32_t count = nested_u32(sector + 32);
-+        if (!nested_signature(sector))
-+            continue;
-+        if (!nested_fat32(sector, mult, 0, count)) {
++        if (!nested_signature(sector)) {
++            uint64_t declared = (uint64_t)nested_u32(data + 8) * mult;
++            start += 2048;
++            if (!boot_recovery || mult != 8 || declared == base || !nested_blank(sector) ||
++                !nested_aligned_boot(start, declared, total, read_sector, context, sector))
++                continue;
++            count = nested_u32(sector + 32);
++        } else if (!nested_fat32(sector, mult, 0, count)) {
 +            uint32_t relative;
 +            if (!nested_entry(sector, &relative, &count))
 +                continue;

@@ -186,7 +186,8 @@ static void read_layout(void)
     struct ipod_nested_partition p;
     uint8_t bpb[512] __attribute__((aligned(32)));
     uint64_t total = ((uint64_t)RECORD->sectors_high << 32) | RECORD->sectors_low;
-    if (!ipod_nested_find(layout.sectors[0], total, read_nested_sector, NULL, &p, bpb)) {
+    if (!ipod_nested_find(layout.sectors[0], total, read_nested_sector, NULL, false, &p,
+                          bpb)) {
         for (unsigned i = 0; i < upload_probe.count; ++i) {
             const struct layout_attempt *a = &upload_attempts[i];
             if (a->result == PROBE_NESTED_MBR &&
