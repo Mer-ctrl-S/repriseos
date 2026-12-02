@@ -273,29 +273,36 @@ static void remove_binding(struct chain *c, struct binding **it)
         cfw_rvx_write(c->address, c->previous);
 }
 
+/* 1 when `h` is one of the hooks a loaded module of `p` declares. */
+static int declared(Pkg *p, const struct rvx_hook *h)
+{
+    for (unsigned j = 0; j < p->manifest->modules; j++) {
+        const struct rvx_descriptor *d = p->modules[j].desc;
+        if (d && (uintptr_t)h - (uintptr_t)d->hooks < d->count * sizeof *h)
+            return 1;
+    }
+    return 0;
+}
+
+/* Only hooks bound through hook_bind unbind; a module's declared ones stay
+ * until it unloads. */
 int rvx_unbind(Pkg *p, const struct rvx_hook *h)
 {
     if (!p || !h)
         return BAD_ARGUMENT;
-    for (unsigned j = 0; j < p->manifest->modules; j++) {
-        const struct rvx_descriptor *d = p->modules[j].desc;
-        if (d && (uintptr_t)h - (uintptr_t)d->hooks < d->count * sizeof *h)
-            return NOT_BOUND;
-    }
+    if (declared(p, h))
+        return NOT_BOUND;
+    /* The binding of this site and handler, whatever struct named them. */
     u32 irq = cfw_rvx_lock();
-    int result = NOT_BOUND;
-    for (unsigned i = 0; i < SLOTS; i++) {
-        struct chain *c = rvx_chains[i];
-        if (!c)
-            continue;
-        for (struct binding **it = &c->head; *it; it = &(*it)->next)
-            if ((*it)->pkg == p && (*it)->hook == h) {
-                remove_binding(c, it);
-                result = OK;
-                goto done;
-            }
-    }
-done:
+    struct site site;
+    int slot = locate(p, h->site, &site), result = slot < 0 ? BAD_SITE : NOT_BOUND;
+    struct chain *c = slot < 0 ? NULL : rvx_chains[slot];
+    for (struct binding **it = c ? &c->head : NULL; it && *it; it = &(*it)->next)
+        if ((*it)->pkg == p && (*it)->fn == h->value && !declared(p, (*it)->hook)) {
+            remove_binding(c, it);
+            result = OK;
+            break;
+        }
     cfw_rvx_unlock(irq);
     return result;
 }
@@ -319,9 +326,11 @@ void rvx_remove_hooks(Pkg *p, const struct rvx_module *m)
     cfw_rvx_unlock(irq);
 }
 
+/* What a handler gets as `next`. The second word is the value a PUSH site
+ * adds, which rv_hook_added reads. */
 struct continuation {
     struct binding *binding;
-    u32 original, argc;
+    u32 added, original, argc;
 };
 
 typedef u32 (*Fn)(u32, u32, u32, u32, u32, u32, u32, u32);
@@ -335,7 +344,7 @@ invoke(const struct continuation *ctx, u32 args[8])
     u32 fn = ctx->original;
     struct continuation next;
     if (b) {
-        next = (struct continuation){b->next, ctx->original, ctx->argc};
+        next = (struct continuation){b->next, ctx->added, ctx->original, ctx->argc};
         fn = b->fn;
         for (unsigned i = 7; i > ctx->argc; i--)
             args[i] = args[i - 1];
@@ -346,15 +355,21 @@ invoke(const struct continuation *ctx, u32 args[8])
               : 0;
 }
 
-u32 rvx_next7(const void *ctx, u32 a, u32 b, u32 c, u32 d, u32 e, u32 f, u32 g)
+u32 rvx_next(const void *ctx, u32 a, u32 b, u32 c, u32 d, u32 e, u32 f)
 {
-    u32 args[] = {a, b, c, d, e, f, g, 0};
+    u32 args[] = {a, b, c, d, e, f, 0, 0};
     return invoke(ctx, args);
 }
 
-u32 rvx_next(const void *ctx, u32 a, u32 b, u32 c, u32 d, u32 e, u32 f)
+/* Runs a chain begun under the lock with `active` raised. A binding retired
+ * during the walk stays reserved while `active` is raised. */
+static u32 walk(const struct continuation *ctx, u32 args[8])
 {
-    return rvx_next7(ctx, a, b, c, d, e, f, 0);
+    u32 result = invoke(ctx, args);
+    u32 irq = cfw_rvx_lock();
+    active--;
+    cfw_rvx_unlock(irq);
+    return result;
 }
 
 u32 rvx_dispatch(u32 *regs, unsigned slot)
@@ -369,17 +384,30 @@ u32 rvx_dispatch(u32 *regs, unsigned slot)
     }
     for (unsigned i = 0; i < stack; i++)
         args[4 + i] = regs[14 + i];
-    if (copy >> 16)
-        args[4 + stack] = regs[copy >> 16];
     u32 irq = cfw_rvx_lock();
     active++;
-    struct continuation ctx = {c->head, c->original, argc};
+    struct continuation ctx = {c->head, copy >> 16 ? regs[copy >> 16] : 0, c->original,
+                               argc};
     if (c->kind == CALL && (c->previous & 0xfffffff0) == 0xe12fff30)
         ctx.original = regs[c->previous & 15];
     cfw_rvx_unlock(irq);
-    u32 result = invoke(&ctx, args);
-    irq = cfw_rvx_lock();
-    active--;
+    return walk(&ctx, args);
+}
+
+u32 rvx_site_call(u32 id, u32 a, u32 b, u32 c)
+{
+    struct site s;
+    u32 args[8] = {a, b, c};
+    u32 irq = cfw_rvx_lock();
+    int slot = locate(NULL, id, &s);
+    if (slot < 0 || s.kind != CALL || s.word >> 24 != 0xeb || s.argc > 3) {
+        cfw_rvx_unlock(irq);
+        return 0;
+    }
+    active++;
+    struct chain *chain = rvx_chains[slot];
+    struct continuation ctx = {chain ? chain->head : NULL, 0,
+                               s.address + 8 + ((int32_t)(s.word << 8) >> 6), s.argc & 15};
     cfw_rvx_unlock(irq);
-    return result;
+    return walk(&ctx, args);
 }

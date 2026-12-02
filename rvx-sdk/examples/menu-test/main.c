@@ -3,7 +3,6 @@
 #include "rv_ui.h"
 
 enum { MODE = 1, LEVEL, FLAGS, SWITCH, PLAYING };
-static const struct rv_api *api;
 static const char *const labels[] = {"First", "Second", "Third"};
 static const char *const levels[] = {"Minimum", "Low", "Medium", "High", "Maximum"};
 static const char *const tracks[] = {
@@ -22,18 +21,18 @@ static const char *const paragraphs[] = {
 
 static void toggle(const struct rv_context *ctx)
 {
-    api->setting_set_int(ctx->self, SWITCH, !api->setting_get_int(ctx->self, SWITCH));
-    api->ui_refresh(ctx->self, NULL);
+    rv_setting_set_int(ctx->self, SWITCH, !rv_setting_get_int(ctx->self, SWITCH));
+    rv_ui_refresh(ctx->self, NULL);
 }
 
 static const char *status(const struct rv_context *ctx)
 {
-    return api->setting_get_int(ctx->self, SWITCH) ? "Switch is on" : "Switch is off";
+    return rv_setting_get_int(ctx->self, SWITCH) ? "Switch is on" : "Switch is off";
 }
 
 static int is_on(const struct rv_context *ctx)
 {
-    return api->setting_get_int(ctx->self, SWITCH) != 0;
+    return rv_setting_get_int(ctx->self, SWITCH) != 0;
 }
 
 static uint32_t count(const struct rv_context *ctx)
@@ -50,7 +49,7 @@ static uint32_t empty_count(const struct rv_context *ctx)
 
 static uint32_t initial(const struct rv_context *ctx)
 {
-    return api->setting_get_int(ctx->self, PLAYING);
+    return rv_setting_get_int(ctx->self, PLAYING);
 }
 
 static enum rv_row_status playing(const struct rv_context *ctx, uint32_t index)
@@ -68,8 +67,8 @@ static const char *row(const struct rv_context *ctx, uint32_t index,
 
 static int select_track(const struct rv_context *ctx, uint32_t index)
 {
-    api->setting_set_int(ctx->self, PLAYING, index);
-    api->ui_refresh(ctx->self, NULL);
+    rv_setting_set_int(ctx->self, PLAYING, index);
+    rv_ui_refresh(ctx->self, NULL);
     return 0;
 }
 
@@ -83,41 +82,41 @@ static const struct rv_row track_detail[] = {RV_ROW_INFO("Track", track_name)};
 static int open_track(const struct rv_context *ctx, uint32_t index)
 {
     select_track(ctx, index);
-    api->ui_push(ctx->self, "track", NULL);
+    rv_ui_push(ctx->self, "track", NULL);
     return 0;
 }
 
-static void draw(const struct rv_context *ctx, const struct rv_gfx *g, int w, int h)
+static void draw(const struct rv_context *ctx, int w, int h)
 {
-    rv_color fg = g->color(RV_COLOR_TEXT);
-    rv_color bg = g->color(RV_COLOR_BACKGROUND);
-    int level = api->setting_get_int(ctx->self, LEVEL);
-    g->fill(&(struct rv_rect){0, 0, w, h}, bg);
-    g->text(8, 4, RV_FONT_LARGE, fg, "Type and color");
-    g->row(34, w, "Selection bar", levels[level], 1);
+    rv_color fg = rv_gfx_color(RV_COLOR_TEXT);
+    rv_color bg = rv_gfx_color(RV_COLOR_BACKGROUND);
+    int level = rv_setting_get_int(ctx->self, LEVEL);
+    rv_gfx_fill(&(struct rv_rect){0, 0, w, h}, bg);
+    rv_gfx_text(8, 4, RV_FONT_LARGE, fg, "Type and color");
+    rv_gfx_row(34, w, "Selection bar", levels[level], 1);
     for (int i = 0; i < RV_COLOR_ROLE_COUNT; i++) {
         int left = i * w / RV_COLOR_ROLE_COUNT;
         int right = (i + 1) * w / RV_COLOR_ROLE_COUNT;
-        g->fill(&(struct rv_rect){left, 65, right - left, 17}, g->color(i));
+        rv_gfx_fill(&(struct rv_rect){left, 65, right - left, 17}, rv_gfx_color(i));
     }
-    g->paragraph(
+    rv_gfx_paragraph(
         8, 90, w - 16, RV_FONT_TEXT, fg,
         "Turn the wheel to change the level. Press Select to toggle the switch.", 3);
-    g->bar(&(struct rv_rect){8, h - 52, (w - 16) * (level + 1) / RV_COUNT(levels), 8});
-    g->text_in(&(struct rv_rect){8, h - 36, w - 16, 30}, RV_FONT_TITLE, fg, status(ctx),
+    rv_gfx_bar(&(struct rv_rect){8, h - 52, (w - 16) * (level + 1) / RV_COUNT(levels), 8});
+    rv_gfx_text_in(&(struct rv_rect){8, h - 36, w - 16, 30}, RV_FONT_TITLE, fg, status(ctx),
                RV_ALIGN_CENTER);
 }
 
 static int input(const struct rv_context *ctx, const struct rv_input *event)
 {
     if (event->kind == RV_INPUT_WHEEL) {
-        int level = api->setting_get_int(ctx->self, LEVEL) + event->delta;
+        int level = rv_setting_get_int(ctx->self, LEVEL) + event->delta;
         if (level < 0)
             level = 0;
         if (level >= (int)RV_COUNT(levels))
             level = RV_COUNT(levels) - 1;
-        api->setting_set_int(ctx->self, LEVEL, level);
-        api->ui_refresh(ctx->self, NULL);
+        rv_setting_set_int(ctx->self, LEVEL, level);
+        rv_ui_refresh(ctx->self, NULL);
         return 1;
     }
     if (event->kind == RV_INPUT_RELEASE && event->button == RV_BUTTON_CENTER) {
@@ -138,6 +137,7 @@ static const struct rv_row home[] = {
     RV_ROW_PUSH("Pickers", "pickers"),   RV_ROW_PUSH("Lists and rows", "lists"),
     RV_ROW_PUSH("Text page", "text"),    RV_ROW_PUSH("Drawing canvas", "canvas"),
     RV_ROW_PUSH("Stock Games", "games"), RV_ROW_PUSH("Dialog", "dialog"),
+    RV_ROW_PUSH("Progress", "progress"),
 };
 static const struct rv_pane panes[] = {
     {.caption = "Choices and sliders", .bitmap = RV_BITMAP("info")},
@@ -145,7 +145,8 @@ static const struct rv_pane panes[] = {
     {.caption = "Wrapped paragraphs"},
     {.caption_text = status},
     {.caption = "Stock game browser"},
-    {.caption = "A question with buttons"}};
+    {.caption = "A question with buttons"},
+    {.caption = "A spinner and a bar"}};
 _Static_assert(RV_COUNT(home) == RV_COUNT(panes), "one pane per row");
 static const struct rv_row pickers[] = {
     RV_ROW_PUSH("Split choice", "split"),     RV_ROW_PUSH("Full choice", "full"),
@@ -160,6 +161,25 @@ static const struct rv_row lists[] = {
     RV_ROW_PUSH("Empty list", "empty"),
 };
 static const char *const buttons[] = {"Yes", "Maybe", "No"};
+
+/* Each ask is a step: the first 8 report no maximum, which shows the detail
+ * line, then the bar fills over 40, and again. */
+static void progress_bar(const struct rv_context *ctx, uint32_t *value,
+                         uint32_t *maximum)
+{
+    static uint32_t step;
+    (void)ctx;
+    uint32_t at = step++ % 48;
+    *value = at < 8 ? 0 : at - 8;
+    *maximum = at < 8 ? 0 : 40;
+}
+
+static int progress_cancel(const struct rv_context *ctx)
+{
+    (void)ctx;
+    return 1;
+}
+
 static const struct rv_context_row context[] = {
     RV_CONTEXT_ROW(RV_ROW_ACTION("Toggle switch", toggle)),
     RV_CONTEXT_ROW(RV_ROW_PUSH("Read text", "text"), .available = is_on),
@@ -195,6 +215,8 @@ static const struct rv_screen screens[] = {
     RV_SCREEN_DIALOG("dialog", "Dialog", "A question?",
                      "Select closes it on any button, Menu without choosing.", buttons,
                      NULL),
+    RV_SCREEN_PROGRESS("progress", "Progress", "Working", "Menu stops it.",
+                       progress_bar, .progress.cancel = progress_cancel),
 };
 static const struct rv_menu_entry entries[] = {
     RV_MENUS_ENTRY((RV_MENU_BIT(RV_MENU_VIDEO_PLAYLIST_CONTEXT) * 2u - 1) &
@@ -211,10 +233,8 @@ static const struct rv_descriptor extension = {
     RV_ENTRIES(entries),
 };
 
-const struct rv_descriptor *rv_module_entry(const struct rv_api *core,
-                                            rv_extension_handle self)
+const struct rv_descriptor *rv_module_entry(rv_extension_handle self)
 {
     (void)self;
-    api = core;
     return &extension;
 }

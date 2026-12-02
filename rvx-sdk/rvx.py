@@ -3,7 +3,7 @@
 """rvx-pack: build an extension's one .rvx file from its manifest.toml, module
 ELFs and assets.
 
-    rvx-pack hello.rvx manifest.toml main.elf editor.elf --api 1.7 \
+    rvx-pack hello.rvx manifest.toml main.elf editor.elf --api 2.1 \
         --firmware 0x660eb6ff --library ../dsp/manifest.toml
 
 The ELFs come in the manifest's module order, main first. Each is linked at
@@ -11,10 +11,11 @@ address 0 with the SDK linker script and --emit-relocs, so the R_ARM_ABS32
 entries survive; text, rodata, data and bss form one segment. Asset files are
 relative to manifest.toml.
 
---library names the manifest of a library the extension lists. A word that
-names one of its exports (linked as 0 from the imports script) becomes an
-import the core fills in with the library's address. A library's own exports
-come from its ELF symbol table. The file layout and the lz codec are in the
+--library names a library manifest the modules import from. rv.mk always
+passes the core's core.toml, then the manifest of each library the extension
+lists. A word that names one of their exports (linked as 0 from the imports
+script) becomes an import the core fills in with the export's address. A
+library's own exports come from its ELF symbol table. The file layout and the lz codec are in the
 core's loader/rvx.h. Ships in the SDK tarball with manifest.py and bitmap.py
 beside it.
 """
@@ -578,9 +579,10 @@ def read_module(prefix, elf, scratch, imported=None, exports=()):
 
 def imported_names(document, libraries):
     """Export name to library id over the library manifests a user packs
-    against; each must be one the manifest lists, required or optional."""
+    against: the core, which every manifest imports from, and the libraries
+    the manifest lists, required or optional."""
     required, optional = manifest.libraries(document)
-    listed = required + optional
+    listed = required + optional + [manifest.CORE_LIBRARY_ID]
     imported = {}
     seen = set()
     for library in libraries:
@@ -613,13 +615,17 @@ def pack(prefix, out, toml, elves, api, firmware, libraries=()):
     compiled = manifest.compile_manifest(document)
     checked_assets = manifest.assets(document)
     wanted = manifest.api_word(document["api"])
+    if api >= manifest.OLDEST_API and wanted < manifest.OLDEST_API:
+        oldest = f"{manifest.OLDEST_API >> 16}.{manifest.OLDEST_API & 0xFFFF}"
+        raise ValueError(
+            f"the manifest asks for API {document['api']}, below the SDK's "
+            f'layout floor; set api = "{oldest}" or newer'
+        )
     if wanted >> 16 != api >> 16 or wanted > api:
         raise ValueError(
             f"the manifest asks for API {document['api']}, the SDK is "
             f"{api >> 16}.{api & 0xFFFF}"
         )
-    if api >= manifest.LAYOUT_API and wanted < manifest.LAYOUT_API:
-        raise ValueError('row panes changed layout in API 1.89; set api = "1.89"')
     for warning in warnings(toml, document):
         print(f"warning: {warning}", file=sys.stderr)
     names = [module["name"] for module in document["module"]]
@@ -630,11 +636,12 @@ def pack(prefix, out, toml, elves, api, firmware, libraries=()):
         )
     library_documents = [tomllib.loads(path.read_text()) for path in libraries]
     if manifest.is_library(document):
-        if library_documents:
-            raise ValueError("a library imports nothing")
-        imported, exports = {}, manifest.exports(document)
+        if any(d.get("id") != manifest.CORE_LIBRARY_ID for d in library_documents):
+            raise ValueError("a library imports from the core alone")
+        exports = manifest.exports(document)
     else:
-        imported, exports = imported_names(document, library_documents), ()
+        exports = ()
+    imported = imported_names(document, library_documents)
     scratch = out.with_suffix(".bin")
     modules = [
         (name, read_module(prefix, elf, scratch, imported, exports))
@@ -686,7 +693,8 @@ def main():
         default=[],
         type=Path,
         metavar="manifest.toml",
-        help="a listed library whose exports the modules may import",
+        help="the core's core.toml or a listed library's manifest, whose "
+        "exports the modules may import",
     )
     args = parser.parse_args()
     try:

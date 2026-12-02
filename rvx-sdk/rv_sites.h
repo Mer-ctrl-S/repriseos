@@ -153,6 +153,7 @@
 #define RV_SITE_AlbumArt_RendererDraw_call 0x3c632bd8
 #define RV_SITE_AlbumArt_EdgeLines_call 0x3e3549f3
 #define RV_SITE_SelectionBar_StyleBranch_word 0x53a91735
+#define RV_SITE_SelectionBar_TopLine_literal 0x3d4ba6e8
 #define RV_SITE_MediaArtworkProvider_GetSlotArtwork_entry 0x01b1b48a
 #define RV_SITE_UI_ProcessMessage_call 0xde9baaa9
 #define RV_SITE_IAP_VerifyDeviceSignatureRSA_call 0xf96f0726
@@ -196,9 +197,9 @@
 #define RV_SITE_TVEpisodes_Action_slot 0xfeb04f69
 #define RV_SITE_NestedVideoPlaylists_Action_slot 0x81c25998
 #define RV_SITE_MediaPlayer_ToggleStopped_call 0xf25c81d1
-#define RV_SITE_MediaListModel_IndexedProperty_slot 0xd61676dc
-#define RV_SITE_MediaListModel_Destroy_slot 0xb65254fa
-#define RV_SITE_MediaListModel_Destroy_call 0xb34c6722
+#define RV_SITE_MediaListSelection_IndexedProperty_slot 0x83c3f3a9
+#define RV_SITE_MediaListSelection_Destroy_slot 0x09da5b53
+#define RV_SITE_MediaListSelection_Destroy_call 0x45fda06f
 #define RV_SITE_MP4Parser_SeekAudioTrack_entry 0xa26161c6
 #define RV_SITE_MP4Parser_ReadEditStartTest_word 0x3154a8b1
 #define RV_SITE_MP4Parser_ReadEditEndTest_word 0x5fd1ded6

@@ -28,8 +28,7 @@ static inline int rv_item_valid(const void *item)
  * a library reload apart. */
 static inline int rv_item_same(const void *a, const void *b)
 {
-    return RV_FIELD(a, MediaItem_record, void *) ==
-               RV_FIELD(b, MediaItem_record, void *) &&
+    return RV_FIELD(a, MediaItem_record, void *) == RV_FIELD(b, MediaItem_record, void *) &&
            RV_FIELD(a, MediaItem_generation, uint32_t) ==
                RV_FIELD(b, MediaItem_generation, uint32_t);
 }
@@ -69,6 +68,28 @@ static inline void rv_player_unlock(void *player)
     Mutex_Unlock((uint8_t *)player + MediaPlayer_mutex);
 }
 
+/* 1 while the player plays; 0 when it is stopped or paused. */
+static inline int rv_player_playing(void)
+{
+    return MediaPlayer_IsPlaying(MediaPlayer_GetInstance());
+}
+
+/* Milliseconds since the power controller last restarted its backlight
+ * timer. Every button or wheel input restarts it, on battery and on
+ * external power, whatever the Backlight setting. Playback does not
+ * restart it. The deadline is the restart plus one period. Counts up to
+ * about 71 minutes, then starts again from 0. */
+static inline uint32_t rv_input_idle_ms(void)
+{
+    const uint8_t *power = PowerController_Instance;
+    if (!power)
+        return 0;
+    const uint8_t *timer = power + PowerController_backlight_timer;
+    uint32_t restart = RV_FIELD(timer, EventTimer_deadline_us, uint32_t) -
+                       RV_FIELD(timer, EventTimer_period_ms, uint32_t) * 1000;
+    return (Clock_GetMicroseconds() - restart) / 1000;
+}
+
 /* The playing item into `item`, invalid when nothing plays. */
 static inline void rv_player_current(void *player, struct MediaItem *item)
 {
@@ -82,8 +103,7 @@ static inline int rv_player_position_of(void *player, const void *item, uint32_t
 {
     uint32_t current[MediaItem_bytes / 4];
     rv_player_current(player, rv_media_item(current));
-    int playing =
-        MediaItem_IsValid(rv_media_item(current)) && rv_item_same(current, item);
+    int playing = MediaItem_IsValid(rv_media_item(current)) && rv_item_same(current, item);
     if (playing)
         *ms = MediaPlayer_GetPosition(player);
     MediaItem_Destroy(rv_media_item(current));

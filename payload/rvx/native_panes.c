@@ -25,29 +25,29 @@
 
 /* The pane kinds, each with the picture its pane shows, the stock template
  * that shows it and what each of the template's views shows, in the View
- * resource's order (the icon pane's in the order core_panes_write binds its
- * VLyt). A kind every row of a menu uses (icon, square) binds the stock
- * template itself through the row layout's VLyt or VCvs; a kind whose stock
- * rows each have a template of their own gets a copy of one of them (with a
- * second template's views after it when the stock pane is two instances), so
- * the stock views stay untouched. */
+ * resource's order from `first` on (the icon pane's in the order
+ * core_panes_write binds its VLyt). A kind every row of a menu uses (icon,
+ * square) binds the stock template itself through the row layout's VLyt or
+ * VCvs; a kind whose stock rows each have a template of their own gets a copy
+ * of one of them (with a second template's views after it when the stock pane
+ * is two instances), so the stock views stay untouched. */
 enum {
     PANE_ICON,       /* a 78 x 121 mask on the Settings box, the label above */
     PANE_ICON_PLAIN, /* the same without the box: a plain icon, or no picture;
                         chosen by the row, never by a picture's size */
     PANE_SQUARE,     /* 119 x 119, the caption under it */
     PANE_WIDE,       /* 142 x 87, the caption under it */
-    PANE_LINES_OVER, /* 130 x 128, the label above, two lines over it, the
-                        caption under */
+    PANE_LINES_OVER, /* 130 x 128, the label above, a line and a number over
+                        it, the caption under */
     PANE_BADGED,     /* 146 x 110, a count line with a badge before it under */
-    PANE_CLOCK_BOX,  /* 132 x 145 in the World Clock pane's clock box, two lines
-                        above */
+    PANE_CLOCK_BOX,  /* 132 x 145 in the World Clock pane's clock box, the
+                        caption under */
     PANE_KINDS
 };
 
 /* What a view shows: CAPTION falls back to the label, CAPTION_ONLY stays empty
  * without one, for the kinds whose title line shows the label. */
-enum { PICTURE, CAPTION, CAPTION_ONLY, LABEL, LINE, LINE2, BADGE, BOX };
+enum { PICTURE, CAPTION, CAPTION_ONLY, LABEL, LINE, NUMBER, BADGE, BOX };
 
 #define MAX_VIEWS 5
 
@@ -62,6 +62,7 @@ static const struct kind {
     uint32_t layout;   /* stock row layout cloned in place of the menu's, for its
                           other instances */
     int8_t replaced;   /* view of the copy that becomes the picture view, 0 for none */
+    uint8_t first;     /* view of the copy the roles start at */
 } kinds[PANE_KINDS] = {
     /* The box is shown or hidden by the layout, as the stock row layouts do:
      * its view is shared by every Settings pane and keeps the last bitmap
@@ -87,7 +88,7 @@ static const struct kind {
     [PANE_LINES_OVER] = {130,
                          128,
                          5,
-                         {PICTURE, LINE, LINE2, LABEL, CAPTION_ONLY},
+                         {PICTURE, LINE, NUMBER, LABEL, CAPTION_ONLY},
                          .template = RES_ExtrasPreview_Calendars_Template,
                          .second = RES_ExtrasPreview_Calendars_Lines_Template},
     [PANE_BADGED] = {146,
@@ -95,15 +96,17 @@ static const struct kind {
                      3,
                      {PICTURE, CAPTION, BADGE},
                      .template = RES_MainMenuPreview_Radio_Template},
-    /* City, region and date lines, then the clock view, which the copy makes
-     * an image view in the clock's box. */
+    /* The date line and the clock view, which the copy makes an image view in
+     * the clock's box. The stock Clocks pane draws neither the city nor the
+     * region line before them, so the roles start after them. */
     [PANE_CLOCK_BOX] = {132,
                         145,
-                        4,
-                        {LABEL, LINE, CAPTION_ONLY, PICTURE},
+                        2,
+                        {CAPTION, PICTURE},
                         .template = RES_ExtrasPreview_Clocks_Template,
                         .layout = RES_ExtrasMenu_Clocks_Layout,
-                        .replaced = 3},
+                        .replaced = 3,
+                        .first = 2},
 };
 
 static uint32_t copies[PANE_KINDS]; /* the template copies made so far */
@@ -171,7 +174,6 @@ static uint32_t pointed[MENUS]; /* the layout each menu's pane name points at */
 static struct shown {
     Pkg *pkg;
     const struct menu_entry *entry;
-    void *controller;
     uint32_t item;
     void *picture, *badge; /* NULL for a Settings icon, which native_icon holds */
     int kind;              /* the kind the picture asks for, -1 for none */
@@ -304,7 +306,7 @@ static int picture_pane(uint32_t kind, uint32_t id, struct layout_clone *c,
          * the copy's views, so every copy takes it. */
         c->bindings =
             pane_layout(RES_ExtrasMenu_Games_Layout, RES_ExtrasPreview_Games_Template);
-        views->view = copies[kind] + 1;
+        views->view = copies[kind] + 1 + k->first;
     }
     views->source = sources;
     views->count = k->views;
@@ -332,17 +334,23 @@ static uint8_t *definition_of(const struct menu *m, void *controller)
 static struct pane_layout *build(const struct menu *m, uint32_t kind, void *controller)
 {
     uint32_t slst_bytes, entry_bytes, event_bytes;
-    /* A kind on another menu's row layout carries this menu's title in its
-     * status bar; a menu whose status bar text binds no source (Main) cannot
-     * have it. */
-    uint32_t title = kinds[kind].layout ? title_source(m->stock) : 0;
+    /* The status bar text keeps the source of the last layout that bound one.
+     * Main's row layout binds no title source. Its clone binds the source of
+     * RES_MainMenus_Main_Layout. A kind on another menu's row layout carries
+     * the title source of the menu's row layout. Main has none to give it. */
+    uint32_t own = title_source(m->stock);
+    if (kinds[kind].layout && !own)
+        return NULL;
+    uint32_t title = kinds[kind].layout ? own
+                     : !own && m->screen == RES_MainMenus_Main_Screen
+                         ? title_source(RES_MainMenus_Main_Layout)
+                         : 0;
     uint32_t cloned = kinds[kind].layout ? kinds[kind].layout : m->stock;
     const void *slst = stock(Resource_SLst, m->screen, &slst_bytes);
     const void *events = stock(Resource_SEVT, cloned, &event_bytes);
     const uint8_t *entry =
         slst ? core_block_with_word(slst, 0, m->stock, &entry_bytes) : NULL;
-    if (!entry || !events || entry_bytes < ScreenLayoutEntry_bytes ||
-        (kinds[kind].layout && !title))
+    if (!entry || !events || entry_bytes < ScreenLayoutEntry_bytes)
         return NULL;
     uint32_t scratch_bytes = slst_bytes + 16 > CORE_CLONE_SCRATCH_BYTES
                                  ? slst_bytes + 16
@@ -358,11 +366,11 @@ static struct pane_layout *build(const struct menu *m, uint32_t kind, void *cont
     uint32_t next = id + 1;
     struct core_writer w = {scratch, 0};
     struct layout_clone c = {m->stock, id, 0, 0, 0, m->template, m->template, NULL, 0};
-    if (title) {
+    c.title_view = RES_StatusBarWhite_Text;
+    c.title = title;
+    if (kinds[kind].layout) {
         c.stock = cloned;
         c.from = kinds[kind].template;
-        c.title_view = RES_StatusBarWhite_Text;
-        c.title = title;
     }
     struct view_sources views;
     int built = kind == PANE_ICON || kind == PANE_ICON_PLAIN
@@ -474,33 +482,22 @@ const void *rvx_native_icon(const u32 *image, u32 bytes)
     return native_icon;
 }
 
-static const char *caption_setting_text(Pkg *p, uint16_t key)
-{
-    int n = rvx_get_int(p, key);
-    const struct rvx_setting *v = rvx_declaration(p, key);
-    return v && v->labels && n >= 0 && (u32)n < v->label_count ? v->labels[n]
-           : n                                                 ? "On"
-                                                               : "Off";
-}
-
 /* The shown row's text for a line role, "" for none. */
 static const char *line_of(const struct shown *s, uint32_t role)
 {
     const struct menu_entry *e = s->entry;
-    struct context ctx = {s->pkg, s->controller, NULL, NULL, -1, NULL};
+    struct context ctx = {s->pkg, NULL, NULL, NULL, -1, NULL};
     const struct pane *pane = e->pane;
     const struct pane_extra *extra = e->extra;
     const char *text = NULL;
-    if ((role == CAPTION || role == CAPTION_ONLY) && pane && pane->text)
-        text = pane->text(&ctx);
-    else if ((role == CAPTION || role == CAPTION_ONLY) && pane && pane->label)
-        text = pane->label;
-    else if ((role == CAPTION || role == CAPTION_ONLY) && e->caption)
-        text = caption_setting_text(s->pkg, e->caption);
-    else if ((role == LINE || role == LINE2) && extra)
-        text = extra->text ? extra->text(&ctx, role - LINE) : extra->lines[role - LINE];
+    if ((role == CAPTION || role == CAPTION_ONLY) && pane)
+        text = rvx_pane_caption(pane, s->pkg, &ctx);
+    else if (role == LINE && extra)
+        text = extra->line_text ? extra->line_text(&ctx) : extra->line;
+    else if (role == NUMBER && extra)
+        text = extra->number_text ? extra->number_text(&ctx) : extra->number;
     if (!text && (role == CAPTION || role == LABEL))
-        text = e->row.label;
+        text = rvx_entry_label(e, s->pkg);
     return text ? text : "";
 }
 
@@ -511,7 +508,7 @@ static const char *line_of(const struct shown *s, uint32_t role)
 static void load(struct shown *s, int caption_change, void **old)
 {
     const struct menu_entry *e = s->entry;
-    struct context ctx = {s->pkg, s->controller, NULL, NULL, -1, NULL};
+    struct context ctx = {s->pkg, NULL, NULL, NULL, -1, NULL};
     const struct pane *pane = e->pane;
     const struct pane_extra *extra = e->extra;
     u32 bytes = 0;
@@ -576,16 +573,16 @@ void core_panes_show(uint32_t item, void *controller)
     void *old[2];
     s->pkg = pkg;
     s->entry = e;
-    s->controller = controller;
     s->item = item;
     load(s, 0, old);
-    /* The icon kinds are Settings panes and the picture kinds the other menus':
-     * a picture of a size the menu has no pane for shows the caption alone. */
+    /* An icon is a Settings pane: on another menu the icon pane would write the
+     * Settings preview over that menu's own instance. There the menu's pane
+     * shows it instead. */
     int kind = s->kind;
-    if ((kind == PANE_ICON) != (slot == SETTINGS_SLOT))
+    if (kind == PANE_ICON && slot != SETTINGS_SLOT)
         kind = -1;
     if ((kind == PANE_ICON || (kind < 0 && m->kind == PANE_ICON)) &&
-        (kind < 0 || e->plain))
+        (kind < 0 || e->pane->plain))
         kind = PANE_ICON_PLAIN;
     struct pane_layout *p = kind >= 0 ? pane_for(m, (uint32_t)kind, controller) : NULL;
     if (!p)
@@ -637,8 +634,8 @@ int core_panes_refresh(Pkg *p, int caption_change)
 int core_panes_setting_changed(Pkg *p, uint16_t key)
 {
     for (unsigned slot = 0; slot < MENUS; slot++)
-        if (shown[slot].entry && shown[slot].pkg == p &&
-            shown[slot].entry->caption == key)
+        if (shown[slot].entry && shown[slot].pkg == p && shown[slot].entry->pane &&
+            shown[slot].entry->pane->caption == key)
             return core_panes_refresh(p, 1);
     return 0;
 }

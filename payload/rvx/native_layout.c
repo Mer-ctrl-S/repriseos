@@ -31,8 +31,11 @@ uint32_t core_clone_ids(const struct screen *d)
         /* screen, layout, title, 5 for layout clones, one source per paragraph */
         return 8 + d->text.count;
     case RV_SCREEN_KIND_SLIDER:
-        /* screen, layout, title, 5 for layout clones, the bar's and the value's source */
-        return 10;
+    case RV_SCREEN_KIND_CANVAS:
+        /* screen, layout, title, 5 for layout clones, the sources of the
+         * template's two views, and when it reveals itself the layout without
+         * the status bar and its instance list */
+        return d->transition == RV_TRANSITION_REVEAL ? CORE_REVEAL_LAYOUT + 2 : 10;
     case RV_SCREEN_KIND_STOCK:
         /* screen, layout, title, 5 for layout clones */
         return 8;
@@ -40,6 +43,11 @@ uint32_t core_clone_ids(const struct screen *d)
         /* screen, layout, title, 4 for layout clones, the VLyt, the message's,
          * detail's and buttons' sources, a property per button */
         return 11 + d->dialog.count;
+    case RV_SCREEN_KIND_PROGRESS:
+        /* screen, layout, title, 4 for layout clones, the VLyt, the message's,
+         * detail's and bar's sources; the bar's layout, its clones and VLyt
+         * beside a detail */
+        return d->progress.detail && d->progress.bar ? 17 : 11;
     case RV_SCREEN_KIND_CHOICE:
     case RV_SCREEN_KIND_MULTI_CHOICE:
     case RV_SCREEN_KIND_DYNAMIC_LIST:
@@ -70,19 +78,27 @@ static int kept(const struct core_block *view, const struct view_sources *extra,
 
 /* The VCvs of one instance with the title view's source and the item table
  * rebound and `extra` sources applied: a block per view holding option blocks,
- * or one ViewBinding_ItemTable block naming the ITEM table. `vcvs` may be NULL
- * when the instance has none. Returns the bytes written, 0 when nothing changed. */
+ * or one ViewBinding_ItemTable block naming the ITEM table. `titled` says the
+ * instance's template has the title view. That view gets the title also where
+ * the stock VCvs binds it to no source. `vcvs` may be NULL when the instance
+ * has none. Returns the bytes written, 0 when nothing changed. */
 static uint32_t rebind_views(struct core_writer *w, const void *vcvs,
                              const struct layout_clone *c,
-                             const struct view_sources *extra)
+                             const struct view_sources *extra, int titled)
 {
     uint32_t start = w->at, changed = 0, count = vcvs ? core_blocks_count(vcvs) : 0;
     uint32_t bound = 0, kept_count = 0,
              added = 0; /* extra views the stock VCvs gives a source, as a bit each */
     int swapped = extra && c->to != c->from;
+    int title_block = 0, title_bound = 0;
     struct core_block view, option;
     for (uint32_t i = 0; i < count && core_block_at(vcvs, i, &view); i++) {
         kept_count += kept(&view, extra, swapped);
+        if (titled && view.kind == c->title_view) {
+            title_block = 1;
+            for (uint32_t o = 0; core_block_at(view.data, o, &option); o++)
+                title_bound |= option.kind == Resource_SORC;
+        }
         for (uint32_t o = 0; extra && view.kind - extra->view < extra->count &&
                              core_block_at(view.data, o, &option);
              o++)
@@ -91,6 +107,7 @@ static uint32_t rebind_views(struct core_writer *w, const void *vcvs,
     }
     for (uint32_t i = 0; extra && i < extra->count; i++)
         added += !(bound >> i & 1);
+    added += titled && !title_block;
     changed = kept_count != count;
     core_write_word(w, kept_count + added);
     for (uint32_t i = 0; i < count; i++) {
@@ -110,7 +127,8 @@ static uint32_t rebind_views(struct core_writer *w, const void *vcvs,
         uint32_t source = view.kind == c->title_view ? c->title : 0;
         if (extra && view.kind - extra->view < extra->count)
             source = extra->source + (view.kind - extra->view);
-        core_write_word(w, core_blocks_count(view.data));
+        int unbound = titled && view.kind == c->title_view && !title_bound;
+        core_write_word(w, core_blocks_count(view.data) + unbound);
         for (uint32_t o = 0;; o++) {
             struct core_block option;
             if (!core_block_at(view.data, o, &option))
@@ -124,7 +142,22 @@ static uint32_t rebind_views(struct core_writer *w, const void *vcvs,
             }
             core_write_block_end(w, b);
         }
+        if (unbound) {
+            uint32_t b = core_write_block_begin(w, Resource_SORC);
+            core_write_word(w, c->title);
+            core_write_block_end(w, b);
+            changed = 1;
+        }
         core_write_block_end(w, begin);
+    }
+    if (titled && !title_block) {
+        uint32_t begin = core_write_block_begin(w, c->title_view);
+        core_write_word(w, 1);
+        uint32_t option = core_write_block_begin(w, Resource_SORC);
+        core_write_word(w, c->title);
+        core_write_block_end(w, option);
+        core_write_block_end(w, begin);
+        changed = 1;
     }
     for (uint32_t i = 0; extra && i < extra->count; i++) {
         if (bound >> i & 1)
@@ -138,6 +171,15 @@ static uint32_t rebind_views(struct core_writer *w, const void *vcvs,
         changed = 1;
     }
     return changed ? w->at - start : 0;
+}
+
+/* 1 when the stock template has a view with id `view`. */
+static int has_view(uint32_t template, uint32_t view)
+{
+    uint32_t bytes;
+    const void *views = stock(Resource_View, template, &bytes);
+    return views &&
+           core_block_with_word(views, ViewDescriptor_id, view, &bytes) != NULL;
 }
 
 /* Clones a stock layout: every SSin list and the VCvs of instances whose
@@ -178,14 +220,15 @@ int core_clone_layout(const struct layout_clone *c, uint32_t *next, uint8_t *scr
                 view_id ? stock(Resource_VCvs, view_id, &vcvs_bytes) : NULL;
             const struct view_sources *sources =
                 c->from && template == c->from ? c->extra : NULL;
-            if (vcvs || sources) {
+            int titled = c->title && has_view(template, c->title_view);
+            if (vcvs || sources || titled) {
                 struct core_writer measure = {NULL, 0};
-                if (rebind_views(&measure, vcvs, c, sources)) {
+                if (rebind_views(&measure, vcvs, c, sources, titled)) {
                     uint8_t *out = scratch + bytes + ssin_bytes;
                     if (bytes + ssin_bytes + measure.at > scratch_bytes)
                         return 0;
                     struct core_writer w = {out, 0};
-                    rebind_views(&w, vcvs, c, sources);
+                    rebind_views(&w, vcvs, c, sources, titled);
                     uint32_t id = (*next)++;
                     set(Resource_VCvs, id, out, w.at);
                     /* The stock instance's frame, keyed by its VCvs id. */
@@ -252,7 +295,8 @@ int core_clone_screen(uint32_t screen, uint32_t layout, uint32_t controller_scre
     return 1;
 }
 
-void core_clone_set_style(uint32_t layout, uint32_t template, int16_t style)
+void core_clone_set_style(uint32_t layout, uint32_t template, int16_t enter,
+                          int16_t leave)
 {
     uint32_t bytes;
     const void *slyt = stock(Resource_SLyt, layout, &bytes);
@@ -267,9 +311,9 @@ void core_clone_set_style(uint32_t layout, uint32_t template, int16_t style)
                 continue;
             for (uint32_t b = 0; b < 2; b++) {
                 words[SsinInstance_enter_style + b] =
-                    (uint8_t)((uint16_t)style >> (8 * b));
+                    (uint8_t)((uint16_t)enter >> (8 * b));
                 words[SsinInstance_leave_style + b] =
-                    (uint8_t)((uint16_t)style >> (8 * b));
+                    (uint8_t)((uint16_t)leave >> (8 * b));
             }
         }
     }
@@ -423,12 +467,70 @@ int core_clone_text(struct core_screen *s)
     return built;
 }
 
+/* Copies layout `from` into `to` without the status bar's and the full-screen
+ * background's instances. The background would slide out with layer 0. The
+ * copy's instance list takes id `list`. */
+static int clone_bare(uint32_t from, uint32_t to, uint32_t list, uint8_t *scratch)
+{
+    uint32_t bytes, ssin_bytes, kept = 0;
+    struct core_block block, instance;
+    const void *slyt = stock(Resource_SLyt, from, &bytes);
+    if (!slyt || core_blocks_count(slyt) != 1 || !core_block_at(slyt, 0, &block))
+        return 0;
+    const void *ssin = stock(Resource_SSin, core_word_at(block.data, 0), &ssin_bytes);
+    if (!ssin || ssin_bytes > CORE_CLONE_SCRATCH_BYTES)
+        return 0;
+    struct core_writer w = {scratch, 4};
+    for (uint32_t n = 0; core_block_at(ssin, n, &instance); n++) {
+        uint32_t template = core_word_at(instance.data, SsinInstance_template);
+        if (template == RES_StatusBar_Template ||
+            template == RES_FullScreenImage_Template)
+            continue;
+        uint32_t begin = core_write_block_begin(&w, instance.kind);
+        core_write_bytes(&w, instance.data, instance.bytes);
+        core_write_block_end(&w, begin);
+        kept++;
+    }
+    core_write_word_at(&w, 0, kept);
+    set(Resource_SSin, list, scratch, w.at);
+    uint32_t words[2] = {12, list}; /* word 0 of the first block */
+    w.at = 0;
+    core_write_copy(&w, slyt, bytes, words, 1);
+    set(Resource_SLyt, to, scratch, w.at);
+    return 1;
+}
+
+/* The menus a screen opens over pick how they leave by its layout's kind:
+ * sets layout `layout` of screen `screen` to `kind`. The bank's SLst copy is
+ * changed in place: a controller created afterwards reads it there. */
+static void set_kind(uint32_t screen, uint32_t layout, uint32_t kind)
+{
+    uint32_t bytes;
+    const void *slst = stock(Resource_SLst, screen, &bytes);
+    uint8_t *entry = slst ? (uint8_t *)core_block_with_word(
+                                slst, ScreenLayoutEntry_layout, layout, &bytes)
+                          : NULL;
+    if (entry)
+        *(uint32_t *)(entry + ScreenLayoutEntry_kind) = kind;
+}
+
 /* Ids of a slider or canvas: id screen, +1 layout, +2 title, +3.. layout clones,
- * +8 the bar's source, +9 the value text's. Both are the Brightness layout over
- * a plain resource screen controller, whose event slot screens.c replaces. The
- * full-screen background stays under a canvas too: Settings shares it, so it
- * holds still when the screen opens or closes. Otherwise it enters into the
- * window on a pop, in front of the layer the leaving screen slides out on. */
+ * +8 the bar's or canvas view's source, +9 the value text's or strip's, +10 the
+ * layout a screen that reveals itself opens on and +11 its instance list. Both
+ * are the Brightness layout over a plain resource screen controller, whose
+ * event slot screens.c replaces. The full-screen background stays under a canvas too: Settings
+ * shares it, so it holds still when the screen opens or closes. Otherwise it
+ * enters into the window on a pop, in front of the layer the leaving screen
+ * slides out on.
+ *
+ * A screen that reveals itself opens as Cover Flow does:
+ * - It opens on a layout without the status bar and the full-screen
+ *   background, and switches to its full layout when the push ends
+ *   (screens.c). The bar then enters as Cover Flow's does.
+ * - Its layouts take Cover Flow's kind. The menus it opens over pick how they
+ *   leave by that kind, so they slide away on layer 0 as they do for Cover Flow.
+ * - Cover Flow draws on a hardware layer of its own. The screen's template
+ *   stays still in layer 2, below layer 0, while it enters and leaves. */
 static int clone_brightness(struct core_screen *s, uint32_t template,
                             const struct view_sources *views, const void *events,
                             uint32_t event_bytes)
@@ -451,15 +553,41 @@ static int clone_brightness(struct core_screen *s, uint32_t template,
                              0};
     int built = core_clone_layout(&c, &next, scratch, CORE_CLONE_SCRATCH_BYTES) &&
                 next <= CORE_SCREEN_ROWS(s);
+    int reveals = s->declaration->transition == RV_TRANSITION_REVEAL;
+    struct core_layout_entry bare = {RES_Settings_Brightness_Screen_Default,
+                                     s->id + CORE_REVEAL_LAYOUT};
+    if (built && reveals) {
+        core_clone_set_style(s->id + 1, template, InstanceStyle_StillLayer2,
+                             InstanceStyle_StillLayer2);
+        built = clone_bare(s->id + 1, bare.clone, bare.clone + 1, scratch);
+        set(Resource_SEVT, bare.clone, events, event_bytes);
+    }
     if (built) {
         uint32_t none = 0;
         set(Resource_SEVT, s->id + 1, events, event_bytes);
-        built = core_clone_screen(s->id, s->id + 1, RES_Settings_Legal_Screen,
-                                  RES_Settings_Brightness_Screen, 0, NULL, 0, &none, 4,
-                                  scratch, CORE_CLONE_SCRATCH_BYTES);
+        built = core_clone_screen(
+            s->id, s->id + 1, RES_Settings_Legal_Screen, RES_Settings_Brightness_Screen,
+            RES_Settings_Brightness_Screen, &bare, (uint32_t)reveals, &none, 4, scratch,
+            CORE_CLONE_SCRATCH_BYTES);
     }
+    if (built && reveals)
+        set_kind(s->id, bare.clone, LayoutKind_CoverFlow);
     osos_import_free(scratch);
     return built;
+}
+
+void core_clone_reveal(uint32_t screen, uint32_t template, int over_menu)
+{
+    set_kind(screen, screen + 1,
+             over_menu ? LayoutKind_CoverFlow : LayoutKind_FullScreen);
+    int16_t still = over_menu ? InstanceStyle_StillLayer2 : -1;
+    core_clone_set_style(screen + 1, template, still, still);
+    /* Cover Flow's bar has no style for Cover Flow's kind and takes its kind-0 one. */
+    core_clone_set_style(screen + 1, RES_StatusBar_Template,
+                         over_menu ? core_templates_enter_style(
+                                         RES_NowPlaying_StatusBarWhite_Template, 0)
+                                   : -1,
+                         -1);
 }
 
 /* The stock layout's events: Select pops, as on the Brightness page. */
@@ -477,10 +605,10 @@ int core_clone_slider(struct core_screen *s)
     return clone_brightness(s, template, &views, events, bytes);
 }
 
-/* The canvas screen: the Brightness layout with the canvas template in the
- * bar's place (the bar's instance binds no views: the bar's and the value's
- * sources are in the template), Menu popping and held Menu going to the main
- * menu; the canvas controller class (screens.c) sees every other key first. */
+/* A canvas's screen: the Brightness layout with the canvas template in the
+ * bar's place, Menu popping and held Menu going to the main menu; the canvas
+ * controller class (screens.c) sees every other key first. The template's two
+ * views bind to the screen's own sources (screens.c). */
 int core_clone_canvas(struct core_screen *s)
 {
     uint32_t template = core_template(CORE_TEMPLATE_CANVAS);
@@ -491,7 +619,11 @@ int core_clone_canvas(struct core_screen *s)
         return 0;
     struct core_writer w = {events, 0};
     core_clone_layout_events(&w);
-    int built = clone_brightness(s, template, NULL, events, w.at);
+    uint32_t rows = CORE_SCREEN_ROWS(s);
+    struct view_sources views = {template + 1, rows, 2};
+    core_set_source(rows, rows, 1);
+    core_set_source(rows + 1, rows + 1, 1);
+    int built = clone_brightness(s, template, &views, events, w.at);
     osos_import_free(events);
     if (!built)
         return 0;
@@ -536,7 +668,7 @@ int core_clone_dialog(struct core_screen *s)
     static const struct layout_clone none;
     struct view_sources views = {RES_DialogNotice_View, rows, 3};
     w.at = 0;
-    rebind_views(&w, vlyt, &none, &views);
+    rebind_views(&w, vlyt, &none, &views, 0);
     set(Resource_VLyt, layout, scratch, w.at);
     set(Resource_TEVT, layout, tevt, event_bytes);
     struct layout_clone c = {RES_SettingsMenus_EUVolume_Confirmation_Screen_Default,
@@ -564,6 +696,117 @@ int core_clone_dialog(struct core_screen *s)
     } else {
         built = 0;
     }
+    osos_import_free(scratch);
+    return built;
+}
+
+/* One view of the disk-mode view layout as a progress screen shows it:
+ * `visible` 0 or 1 replaces the view's ViewOption_Visible, -1 keeps it;
+ * `source` replaces or adds its SORC option, 0 keeps the stock binding. */
+static void rewrite_view(struct core_writer *w, const struct core_block *view,
+                         int visible, uint32_t source)
+{
+    uint32_t count = core_blocks_count(view->data), has_source = 0;
+    struct core_block option;
+    for (uint32_t o = 0; core_block_at(view->data, o, &option); o++)
+        has_source |= option.kind == Resource_SORC;
+    uint32_t begin = core_write_block_begin(w, view->kind);
+    core_write_word(w, count + (source && !has_source));
+    for (uint32_t o = 0; core_block_at(view->data, o, &option); o++) {
+        uint32_t b = core_write_block_begin(w, option.kind);
+        if (option.kind == ViewOption_Visible && visible >= 0)
+            core_write_word(w, (uint32_t)visible);
+        else if (option.kind == Resource_SORC && source)
+            core_write_word(w, source);
+        else
+            core_write_bytes(w, option.data, option.bytes);
+        core_write_block_end(w, b);
+    }
+    if (source && !has_source) {
+        uint32_t b = core_write_block_begin(w, Resource_SORC);
+        core_write_word(w, source);
+        core_write_block_end(w, b);
+    }
+    core_write_block_end(w, begin);
+}
+
+/* One layout of a progress screen at `layout`, its clones from `next` up to
+ * its view layout at `views`: the stock disk-mode Loading layout, its view
+ * layout with the sync arrows in place of the eject icon, the lines on the
+ * runtime's sources and the detail line or the bar, which share a place. The
+ * sync arrows keep Apple's binding to DiskModeProperty_SyncArrows. */
+static int progress_layout(struct core_screen *s, const void *vlyt, uint32_t layout,
+                           uint32_t next, uint32_t views, int bar, uint8_t *scratch)
+{
+    uint32_t rows = CORE_SCREEN_ROWS(s), none = 0;
+    struct core_writer w = {scratch, 0};
+    struct core_block view;
+    core_write_word(&w, core_blocks_count(vlyt));
+    for (uint32_t i = 0; core_block_at(vlyt, i, &view); i++) {
+        int visible = -1;
+        uint32_t source = 0;
+        if (view.kind == RES_DiskMode_SyncArrows_Image)
+            visible = 1;
+        else if (view.kind == RES_DiskMode_DisconnectIcon_Image)
+            visible = 0;
+        else if (view.kind == RES_DiskMode_Text1)
+            source = rows;
+        else if (view.kind == RES_DiskMode_Text2)
+            visible = !bar, source = rows + 1;
+        else if (view.kind == RES_DiskMode_Progress_View)
+            visible = bar, source = rows + 2;
+        rewrite_view(&w, &view, visible, source);
+    }
+    set(Resource_VLyt, views, scratch, w.at);
+    set(Resource_TEVT, views, &none, 4);
+    set(Resource_SEVT, layout, &none, 4);
+    struct layout_clone c = {RES_DiskMode_ScreenLayout_Loading,
+                             layout,
+                             RES_StatusBar_Title_Text,
+                             s->id + 2,
+                             0,
+                             RES_DiskMode_View,
+                             RES_DiskMode_View,
+                             NULL,
+                             views};
+    return core_clone_layout(&c, &next, scratch, CORE_CLONE_SCRATCH_BYTES) &&
+           next <= views;
+}
+
+/* Ids of a progress screen: id screen, +1 its layout, +2 title, +3.. layout
+ * clones, +7 the view layout, +8 the message's source, +9 the detail's, +10
+ * the bar's, and with both a detail and a bar +11 the bar's layout, +12..
+ * its clones, +16 its view layout. The first layout shows the detail line
+ * when there is one. Over a plain resource screen controller whose event
+ * slot progress.c replaces. */
+int core_clone_progress(struct core_screen *s)
+{
+    uint32_t rows = CORE_SCREEN_ROWS(s), bytes, none = 0;
+    const struct screen *d = s->declaration;
+    const void *vlyt = stock(Resource_VLyt, RES_DiskMode_View_Loading, &bytes);
+    /* room for the three SORC options rewrite_view may add, 12 bytes each */
+    if (!vlyt || bytes + 3 * 12 > CORE_CLONE_SCRATCH_BYTES)
+        return 0;
+    uint8_t *scratch = osos_import_alloc(CORE_CLONE_SCRATCH_BYTES);
+    if (!scratch)
+        return 0;
+    core_set_source(s->id + 2, s->id + 2, 1);
+    for (uint32_t i = 0; i < 3; i++)
+        core_set_source(rows + i, rows + i, 1);
+    int built = progress_layout(s, vlyt, s->id + 1, s->id + 3, s->id + 7,
+                                d->progress.bar && !d->progress.detail, scratch);
+    /* The screen lists the bar's layout too, or switching to it aborts. */
+    struct core_layout_entry bar = {RES_DiskMode_ScreenLayout_Loading,
+                                    s->id + CORE_PROGRESS_BAR_LAYOUT};
+    uint32_t switches = d->progress.detail && d->progress.bar;
+    if (built && switches)
+        built = progress_layout(s, vlyt, bar.clone, bar.clone + 1, bar.clone + 5, 1,
+                                scratch);
+    if (built)
+        built =
+            core_clone_screen(s->id, s->id + 1, RES_Settings_Legal_Screen,
+                              RES_DiskMode_Screen, RES_DiskMode_Screen, &bar, switches,
+                              &none, 4, scratch, CORE_CLONE_SCRATCH_BYTES);
     osos_import_free(scratch);
     return built;
 }

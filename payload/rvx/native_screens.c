@@ -12,6 +12,11 @@ static void notify(u32 id)
         osos_model_notify(model, OSOS_NOTIFY_ALL, id);
 }
 
+void rvx_native_notify(u32 id)
+{
+    notify(id);
+}
+
 const struct core_screen *rvx_native_table_screen(u32 table)
 {
     for (const struct core_screen *s = layouts; s; s = s->next)
@@ -42,7 +47,12 @@ int rvx_prepare_native(struct frame *f, u32 *screen_id, u32 *layout_id)
 {
     const struct screen *d = f->screen;
     const char *name = d->id ? d->id : "";
-    u32 key = d->id ? 0 : d->choice.key;
+    int list = core_lists_kind(d->kind);
+    int split = list && f->split;
+    /* A generated setting screen shows its opener's picture in the split
+     * layout. It keeps one split layout with the pane's icon views and one
+     * without, so a push never rebuilds a layout a copy sliding out shows. */
+    u32 key = d->id ? 0 : d->choice.key | (split && d->bitmap ? 1u << 16 : 0);
     struct core_screen *s;
     for (s = layouts; s; s = s->next)
         if (s->owner == f->ctx.self && s->kind == d->kind && s->key == key &&
@@ -69,57 +79,106 @@ int rvx_prepare_native(struct frame *f, u32 *screen_id, u32 *layout_id)
         s->next = layouts;
         layouts = s;
     }
-    int list = core_lists_kind(d->kind);
-    int split = list && f->split;
     unsigned variant = 1u << split;
     if (!(s->built & variant)) {
         s->declaration = d;
-        int ok = list                               ? core_clone_list(s, split)
-                 : d->kind == RV_SCREEN_KIND_TEXT   ? core_clone_text(s)
-                 : d->kind == RV_SCREEN_KIND_DIALOG ? core_clone_dialog(s)
-                 : d->kind == RV_SCREEN_KIND_STOCK  ? core_clone_stock(s)
-                                                    : core_clone_slider(s);
+        int ok = list                                 ? core_clone_list(s, split)
+                 : d->kind == RV_SCREEN_KIND_TEXT     ? core_clone_text(s)
+                 : d->kind == RV_SCREEN_KIND_DIALOG   ? core_clone_dialog(s)
+                 : d->kind == RV_SCREEN_KIND_PROGRESS ? core_clone_progress(s)
+                 : d->kind == RV_SCREEN_KIND_STOCK    ? core_clone_stock(s)
+                 : d->kind == RV_SCREEN_KIND_CANVAS   ? core_clone_canvas(s)
+                                                      : core_clone_slider(s);
         s->declaration = NULL;
         if (!ok)
             return 0;
         s->built |= variant;
     }
     f->native = s;
+    /* The rows the list shows decide where its highlight starts. */
+    struct context ctx = f->ctx;
+    ctx.controller = ctx.list = NULL;
+    ctx.row = -1;
+    core_lists_ask_available(s, d, &ctx);
     *screen_id = split ? core_lists_screen_id(s, 1) : s->id;
     *layout_id = list ? core_lists_initial_layout(s, d, split) : *screen_id + 1;
     return 1;
 }
 
-/* The canvas screen every canvas opens on, built on the first push. */
-static struct core_screen canvas = {.kind = RV_SCREEN_KIND_CANVAS, .ids = 8};
-
-int rvx_prepare_canvas(u32 *screen_id, u32 *layout_id)
-{
-    if (!canvas.id && !(canvas.id = core_resource_take(canvas.ids)))
-        return 0;
-    if (!canvas.built) {
-        if (!core_clone_canvas(&canvas))
-            return 0;
-        canvas.built = 1;
-    }
-    *screen_id = canvas.id;
-    *layout_id = canvas.id + 1;
-    return 1;
-}
-
-u32 rvx_canvas_title(void)
-{
-    return canvas.built ? canvas.id + 2 : 0;
-}
-
-static struct frame *owner_of(u32 id)
+struct frame *rvx_owner_of(u32 id)
 {
     if ((id >> 24) != 0x71)
         return NULL;
     for (struct frame *f = rvx_top; f; f = f->parent)
         if (f->native && id - f->native->id < f->native->ids)
             return f;
+    /* A popped screen's views read it once more as it slides out. */
+    for (struct frame *f = rvx_closing; f; f = f->parent)
+        if (f->native && id - f->native->id < f->native->ids)
+            return f;
     return NULL;
+}
+
+static u32 choice_count(const struct screen *d)
+{
+    return d->kind == RV_SCREEN_KIND_MULTI_CHOICE && d->choice.count > 32
+               ? 32
+               : d->choice.count;
+}
+
+/* The setting of a choice or multi-choice screen when its `available` may
+ * hide choices, else NULL. */
+static const struct rvx_setting *hiding(const struct frame *f)
+{
+    const struct rvx_setting *s =
+        f->ctx.self ? rvx_declaration(f->ctx.self, f->screen->choice.key) : NULL;
+    return s && s->available ? s : NULL;
+}
+
+/* Walks the choices the setting shows: returns the choice of row `row`, the
+ * choice count for none, and puts the row of choice `index` in *index_row,
+ * -1 when hidden, the number of rows for an index past the choices. */
+static u32 walk(const struct frame *f, u32 row, u32 index, int32_t *index_row)
+{
+    const struct rvx_setting *s = hiding(f);
+    u32 count = choice_count(f->screen), choice = count, rows = 0;
+    *index_row = -1;
+    for (u32 i = 0; i < count; i++)
+        if (rvx_value_shown(f->ctx.self, s, i)) {
+            if (i == index)
+                *index_row = (int32_t)rows;
+            if (rows++ == row)
+                choice = i;
+        }
+    if (index >= count)
+        *index_row = (int32_t)rows;
+    return choice;
+}
+
+u32 rvx_choice_of_row(const struct frame *f, u32 row)
+{
+    int32_t unused;
+    return hiding(f) ? walk(f, row, UINT32_MAX, &unused) : row;
+}
+
+int32_t rvx_row_of_choice(const struct frame *f, int32_t value)
+{
+    int32_t row = value;
+    if (value >= 0 && (u32)value < choice_count(f->screen) && hiding(f))
+        walk(f, UINT32_MAX, (u32)value, &row);
+    return row;
+}
+
+/* A choice or slider screen's text for choice `index`: the setting's label,
+ * or with `caption` its caption, as it is now. */
+static const char *choice_text(const struct frame *f, u32 index, int caption)
+{
+    const struct screen *d = f->screen;
+    const struct rvx_setting *s =
+        f->ctx.self ? rvx_declaration(f->ctx.self, d->choice.key) : NULL;
+    if (s && index < s->label_count)
+        return rvx_value_text(f->ctx.self, s, index, caption);
+    return d->choice.labels[index];
 }
 
 u32 rvx_row_count(struct frame *f)
@@ -127,13 +186,17 @@ u32 rvx_row_count(struct frame *f)
     const struct screen *d = f->screen;
     switch (d->kind) {
     case RV_SCREEN_KIND_LIST:
-        return d->list.count - rvx_stock_hidden(d);
+        return d->list.count - core_lists_hidden(f->native, d);
     case RV_SCREEN_KIND_DYNAMIC_LIST:
         return d->dynamic.count ? d->dynamic.count(&f->ctx) : 0;
     case RV_SCREEN_KIND_MULTI_CHOICE:
-        return d->choice.count > 32 ? 32 : d->choice.count;
-    case RV_SCREEN_KIND_CHOICE:
-        return d->choice.count;
+    case RV_SCREEN_KIND_CHOICE: {
+        /* A choice the setting's `available` hides has no row. */
+        int32_t rows = (int32_t)choice_count(d);
+        if (hiding(f))
+            walk(f, UINT32_MAX, UINT32_MAX, &rows);
+        return (u32)rows;
+    }
     default:
         return 0;
     }
@@ -158,7 +221,7 @@ static const char *dialog_text(const struct screen *d, u32 index)
 
 int rvx_native_property(u32 type, u32 id, uintptr_t *out)
 {
-    struct frame *f = owner_of(id);
+    struct frame *f = rvx_owner_of(id);
     if (!f)
         return 0;
     const struct screen *d = f->screen;
@@ -173,9 +236,23 @@ int rvx_native_property(u32 type, u32 id, uintptr_t *out)
     else if (d->kind == RV_SCREEN_KIND_DIALOG && type == Property_String &&
              id - rows < 3u + d->dialog.count)
         text = dialog_text(d, id - rows);
-    else if (d->kind == RV_SCREEN_KIND_SLIDER && id - rows < 2) {
+    else if (d->kind == RV_SCREEN_KIND_PROGRESS && id - rows < 3) {
+        if (id == rows + 2 && type == Property_Control && d->progress.bar) {
+            u32 value = 0, maximum = 0;
+            d->progress.bar(&f->ctx, &value, &maximum);
+            f->range[ControlRange_value / 4] =
+                (int32_t)(value < maximum ? value : maximum);
+            f->range[ControlRange_minimum / 4] = 0;
+            f->range[ControlRange_maximum / 4] = (int32_t)maximum;
+            *out = (uintptr_t)f->range;
+            return 1;
+        }
+        if (id == rows + 2 || type != Property_String)
+            return 0;
+        text = id == rows ? d->progress.message : d->progress.detail;
+    } else if (d->kind == RV_SCREEN_KIND_SLIDER && id - rows < 2) {
         u32 count = d->choice.count;
-        u32 value = (u32)rvx_get_int(f->ctx.self, d->choice.key);
+        u32 value = (u32)rvx_shown_value(f->ctx.self, d->choice.key);
         if (value >= count)
             value = 0;
         if (id == rows && type == Property_Control) {
@@ -187,7 +264,7 @@ int rvx_native_property(u32 type, u32 id, uintptr_t *out)
         }
         if (id != rows + 1 || type != Property_String)
             return 0;
-        text = count ? d->choice.labels[value] : "";
+        text = count ? choice_text(f, value, 0) : "";
     } else if (d->kind == RV_SCREEN_KIND_LIST && index < d->list.count) {
         const struct row *row = d->list.rows + index;
         if (type == Property_Count) {
@@ -212,7 +289,7 @@ int rvx_native_property(u32 type, u32 id, uintptr_t *out)
         return 1;
     } else if (core_lists_kind(d->kind) && f->split &&
                id - CORE_LIST_PANE_CAPTION(core_lists_screen_id(s, 1)) < 4) {
-        u32 field = id - CORE_LIST_PANE_CAPTION(core_lists_screen_id(s, 1));
+        u32 field = id - CORE_LIST_PANE_CAPTION(core_lists_screen_id(s, 1)), choice;
         /* A list's highlight is a position: a declared row's or a guest's. */
         u32 selected = f->selected;
         const struct installed *guest = d->kind == RV_SCREEN_KIND_LIST
@@ -247,10 +324,10 @@ int rvx_native_property(u32 type, u32 id, uintptr_t *out)
         if (field == 3)
             text = p ? row_label(d->list.rows + selected, f) : d->title;
         else if (field == 0 && p)
-            text = p->text ? p->text(&f->ctx) : p->label;
+            text = rvx_pane_caption(p, f->ctx.self, &f->ctx);
         else if (field == 0 && d->kind == RV_SCREEN_KIND_CHOICE &&
-                 f->selected < d->choice.count)
-            text = d->choice.labels[f->selected];
+                 (choice = rvx_choice_of_row(f, f->selected)) < d->choice.count)
+            text = choice_text(f, choice, 1);
         else if (field == 0)
             text = d->caption;
         else
@@ -266,17 +343,19 @@ int rvx_native_property(u32 type, u32 id, uintptr_t *out)
 
 int cfw_rvx_indexed_property(u32 type, u32 id, u32 index, uintptr_t *out)
 {
-    struct frame *f = owner_of(id);
+    struct frame *f = rvx_owner_of(id);
     if (!f || id - CORE_SCREEN_ROWS(f->native) > 1 ||
         !core_lists_indexed(f->screen->kind) || index >= rvx_row_count(f))
         return 0;
     const struct screen *d = f->screen;
     int title = id == CORE_SCREEN_ROWS(f->native);
+    u32 choice =
+        d->kind == RV_SCREEN_KIND_DYNAMIC_LIST ? index : rvx_choice_of_row(f, index);
     if (type == Property_String) {
         const char *detail = NULL;
         const char *label = d->kind == RV_SCREEN_KIND_DYNAMIC_LIST
                                 ? d->dynamic.row(&f->ctx, index, &detail)
-                                : d->choice.labels[index];
+                                : choice_text(f, choice, 0);
         const char *value = title ? label : detail;
         *out = (uintptr_t)(value ? value : "");
     } else if (title && type == Property_Layout &&
@@ -289,11 +368,9 @@ int cfw_rvx_indexed_property(u32 type, u32 id, u32 index, uintptr_t *out)
             if (d->dynamic.status &&
                 d->dynamic.status(&f->ctx, index) == RV_ROW_STATUS_PLAYING)
                 bitmap = OSOS_MENU_PLAYING_BITMAP;
-        } else {
-            u32 value = rvx_get_int(f->ctx.self, d->choice.key);
-            if (d->kind == RV_SCREEN_KIND_CHOICE ? value == index
-                                                 : ((value >> index) & 1u))
-                bitmap = OSOS_MENU_CHECKED_BITMAP;
+        } else if (d->kind == RV_SCREEN_KIND_MULTI_CHOICE &&
+                   (rvx_get_int(f->ctx.self, d->choice.key) >> choice & 1u)) {
+            bitmap = OSOS_MENU_CHECKED_BITMAP;
         }
         *out = bitmap
                    ? osos_ui_bitmap(
@@ -315,7 +392,8 @@ static void refresh_pane(struct frame *f)
 
 void rvx_native_refresh(struct frame *f)
 {
-    if (!f || !f->native || f->screen->kind == RV_SCREEN_KIND_STOCK)
+    if (!f || !f->native || f->screen->kind == RV_SCREEN_KIND_STOCK ||
+        f->screen->kind == RV_SCREEN_KIND_CANVAS)
         return;
     u32 first = CORE_SCREEN_ROWS(f->native);
     if (f->screen->kind == RV_SCREEN_KIND_LIST)
@@ -324,6 +402,8 @@ void rvx_native_refresh(struct frame *f)
     else {
         notify(first);
         notify(first + 1);
+        if (f->screen->kind == RV_SCREEN_KIND_PROGRESS && f->screen->progress.bar)
+            notify(first + 2);
         if (f->screen->kind == RV_SCREEN_KIND_DYNAMIC_LIST)
             notify(f->native->id + 3);
     }
@@ -341,12 +421,26 @@ static u32 menu_base(const struct frame *f)
            core_lists_context_ids(f->screen);
 }
 
+/* What a context menu row gets in ctx->row: on a list the highlighted row's
+ * index in `rows`, -1 on a hosted row; on a dynamic list its index. */
+static int32_t context_row(const struct frame *f)
+{
+    u32 index;
+    if (f->screen->kind != RV_SCREEN_KIND_LIST)
+        return (int32_t)f->selected;
+    return rvx_guest_at(f->native, f->screen, f->selected, &index) ||
+                   index >= f->screen->list.count
+               ? -1
+               : (int32_t)index;
+}
+
 static void open_context(struct frame *f)
 {
     const struct screen *d = f->screen;
     u32 count = menu_count(d), base = menu_base(f);
     struct context ctx = f->ctx;
-    ctx.row = f->selected = osos_selection_index(osos_ui_selection());
+    f->selected = osos_selection_index(osos_ui_selection());
+    ctx.row = context_row(f);
     /* A list's rows are its declared rows and the guests among them. */
     u32 guests = d->kind == RV_SCREEN_KIND_LIST ? rvx_guest_count(f->native) : 0;
     if (f->selected >= rvx_row_count(f) + guests)
@@ -407,7 +501,7 @@ PATCH_ARM int rvx_native_action(void *controller, const char *name, u32 argument
     }
     if (!id && rvx_menu_action(controller, name, argument, 0))
         return 1; /* a guest row of this list */
-    if (!id || owner_of(id) != f) {
+    if (!id || rvx_owner_of(id) != f) {
         typedef int (*Action)(void *, const char *, u32);
         return ((Action)f->native_methods[ScreenController_action_method / 4])(
             controller, name, argument);
@@ -420,11 +514,11 @@ PATCH_ARM int rvx_native_action(void *controller, const char *name, u32 argument
         open_context(f);
     else if (d->context_count && id - base - 1 < menu_count(d)) {
         struct context ctx = f->ctx;
-        ctx.row = f->selected;
+        ctx.row = context_row(f);
         ctx.list = controller;
         const struct context *prior = rvx_origin;
         rvx_origin = &ctx;
-        rvx_act(&ctx, &d->context_rows[id - base - 1].row);
+        rvx_act(&ctx, &d->context_rows[id - base - 1].row, NULL);
         rvx_origin = prior;
     } else if (f->split &&
                id == CORE_LIST_PANE_CAPTION(core_lists_screen_id(f->native, 1))) {
@@ -442,15 +536,16 @@ PATCH_ARM int rvx_native_action(void *controller, const char *name, u32 argument
                           : i;
         switch (d->kind) {
         case RV_SCREEN_KIND_LIST:
-            rvx_act(&f->ctx, d->list.rows + i);
+            rvx_act(&f->ctx, d->list.rows + i, d->list.panes ? d->list.panes + i : NULL);
             break;
         case RV_SCREEN_KIND_CHOICE:
-            rvx_set_int(f->ctx.self, d->choice.key, i);
+            rvx_set_int(f->ctx.self, d->choice.key, rvx_choice_of_row(f, i));
             rvx_pop(f->ctx.self);
             break;
         case RV_SCREEN_KIND_MULTI_CHOICE:
             rvx_set_int(f->ctx.self, d->choice.key,
-                        rvx_get_int(f->ctx.self, d->choice.key) ^ (1u << i));
+                        rvx_get_int(f->ctx.self, d->choice.key) ^
+                            (1u << rvx_choice_of_row(f, i)));
             notify(rows);
             break;
         case RV_SCREEN_KIND_DYNAMIC_LIST:

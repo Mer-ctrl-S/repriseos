@@ -1,0 +1,11 @@
+# The library reprise: RepriseOS services the core answers itself, beside the
+# library core. A manifest lists it under [libraries] optional. The extension
+# then also runs on a core without it. Its imports are NULL there. rv.mk reads
+# this file for the listed id. The firmware build turns the list into the table
+# the runtime answers from (patching/rvx_exports.py).
+id = "reprise"
+name = "RepriseOS"
+category = "library"
+exports = [
+    "reprise_legacy_preference",
+]

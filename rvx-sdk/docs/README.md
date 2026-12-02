@@ -21,8 +21,10 @@ An extension is a set of modules built for a firmware target and packed into one
 
 | File | Contents |
 |---|---|
-| `rv_api.h` | The `rv_api` table the core passes to a module's entry, the descriptor it returns, hook, setting, screen, row and entry structs, `RV_API_MAJOR` and `RV_API_MINOR` |
-| `rv_debug.h`, `rv_theme.h` | Debugger structures (`api->debug_info()` returns `NULL` on RepriseOS) and the asset provider a theme sets with `api->asset_set_provider` |
+| `rv_api.h` | The core's exports a module calls, the descriptor its entry returns, hook, setting, screen, row and entry structs, `RV_API_MAJOR` and `RV_API_MINOR` |
+| `core.toml` | The core as the library every build imports from: each export with the API it appeared in |
+| `reprise.toml`, `reprise.h` | The library `reprise`, RepriseOS services the core answers itself; an extension lists it under `optional` |
+| `rv_debug.h`, `rv_theme.h` | The debugger exports and structures (`rv_debug_info()` returns `NULL` on RepriseOS) and the asset provider a theme sets with `rv_asset_set_provider` |
 | `rv_ui.h` | One-line declarations over those structs: `RV_ROW_PUSH`, `RV_SCREEN_LIST`, `RV_MENU_ENTRY`, `RV_SETTING_CHOICE` and the rest |
 | `rv_libc.h`, `rv_libc.c` | The C library `rv.mk` links into every module; a module carries only what it calls |
 | `rv_canvas.h`, `rv_canvas.c` | The [canvas kit](canvas.md), linked like `rv_libc` |
@@ -38,7 +40,7 @@ An extension is a set of modules built for a firmware target and packed into one
 | `assets.py`, `assets.json` | A built extension's bitmap assets as JSON records (id, asset, format, size) for themes to match; `assets.json` holds the core's own |
 | `docs/` | These pages, at the root of the SDK |
 
-`rv_libc.h` provides `memcpy`, `memmove`, `memset`, `memcmp`, `strlen`, `strcmp`, `rv_format` and `rv_vformat` (printf into a buffer), `rv_format_duration` ("3:07"), `rv_format_int` ("100 %"), `rv_format_tenths` ("-0.5 dB"), `rv_format_hz` ("1.5k Hz"), `rv_copy_utf8` (a copy that never cuts inside a UTF-8 sequence) and `rv_clamp`. `api->format_number` and `api->format_size` write "12,345" and "6.0 KB".
+`rv_libc.h` provides `memcpy`, `memmove`, `memset`, `memcmp`, `strlen`, `strcmp`, `rv_format` and `rv_vformat` (printf into a buffer), `rv_format_duration` ("3:07"), `rv_format_int` ("100 %"), `rv_format_tenths` ("-0.5 dB"), `rv_format_hz` ("1.5k Hz"), `rv_copy_utf8` (a copy that never cuts inside a UTF-8 sequence) and `rv_clamp`. `rv_format_number` and `rv_format_size` write "12,345" and "6.0 KB".
 
 ## A first extension
 
@@ -51,7 +53,7 @@ description = "Adds a Hello page to Settings."
 version = "0.1.0"
 author = "You"
 license = "GPL-3.0-only"
-api = "1.78"                 # the oldest core API major.minor the extension runs on
+api = "2.1"                  # the oldest core API major.minor the extension runs on
 category = "other"           # where Settings > Extensions lists it
 
 [[module]]
@@ -68,14 +70,13 @@ main_SOURCES := main.c
 include $(or $(SDK),$(error set SDK to the unpacked RepriseOS RVX SDK))/rv.mk
 ```
 
-`main.c` exports `rv_module_entry`, keeps the API table and its handle, and returns a descriptor:
+`main.c` exports `rv_module_entry`, keeps its handle, and returns a descriptor:
 
 ```c
 #include "rv_api.h"
 #include "rv_menus.h"
 #include "rv_ui.h"
 
-static const struct rv_api *api;
 static rv_extension_handle self;
 
 static const char *const about[] = {"Hello from an extension."};
@@ -93,9 +94,8 @@ static const struct rv_descriptor extension = {
     .size = sizeof extension, RV_SCREENS(screens), RV_ENTRIES(entries),
 };
 
-const struct rv_descriptor *rv_module_entry(const struct rv_api *core, rv_extension_handle handle)
+const struct rv_descriptor *rv_module_entry(rv_extension_handle handle)
 {
-    api = core;
     self = handle;
     return &extension;
 }

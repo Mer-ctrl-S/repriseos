@@ -24,17 +24,17 @@ The stream is 16-bit stereo at the output sample rate, 8 to 48 kHz. An effect se
 
 ## Shared helpers
 
-`rv_audio.h` holds the shared helpers as inline functions. The limiter (`struct rv_limiter`, `rv_limiter_rest`), the fade behind it, the filter designs and the double-precision maths live in the `dsp` library extension ([Libraries](modules.md#libraries)): an effect lists `dsp` under `[libraries] required` and includes `rv_dsp.h`.
+`rv_audio.h` holds the shared helpers as inline functions. The limiter (`struct dsp_limiter`, `dsp_limiter_rest`), the fade behind it, the filter designs and the double-precision maths live in the `dsp` library extension ([Libraries](modules.md#libraries)): an effect lists `dsp` under `[libraries] required` and includes `dsp.h`.
 
 | Call | |
 |---|---|
 | `rv_audio_stereo16(context, frames, min_rate, max_rate, &rate)` | 1 when `frames` is not 0 and the output behind the site's third argument is 16-bit stereo at a rate from `min_rate` to `max_rate`, with `rate` that rate |
 | `rv_fracmul(a, b)` | a times b, both Q31 |
 | `rv_saturate16(sample)` | clamped to S16 |
-| `struct rv_handoff`, `rv_handoff_publish(api, &handoff, &next, set, bytes)`, `rv_handoff_pending(&handoff)`, `rv_handoff_take(&handoff, &playing, &next, bytes)` | a set of values passed from the UI task to the pump task. `publish` copies the set into `next` with interrupts masked and bumps the generation; `api->irq_save` and `api->irq_restore` mask them, for a few instructions, in any handoff of an extension's own. When `pending` reports a new generation, the pump task calls `take`, which copies `next` into `playing`, retrying if the generation moved during the copy |
+| `struct rv_handoff`, `rv_handoff_publish(&handoff, &next, set, bytes)`, `rv_handoff_pending(&handoff)`, `rv_handoff_take(&handoff, &playing, &next, bytes)` | a set of values passed from the UI task to the pump task. `publish` copies the set into `next` with interrupts masked and bumps the generation; `rv_irq_save` and `rv_irq_restore` mask them, for a few instructions, in any handoff of an extension's own. When `pending` reports a new generation, the pump task calls `take`, which copies `next` into `playing`, retrying if the generation moved during the copy |
 | `struct rv_fade`, `rv_fade_start(&fade, lead)`, `rv_fade_run(&fade, run, &playing, &fading, samples, frames)` | a fade from the old state to the new. `run` processes one state over a buffer in place. `rv_fade_run` runs `playing` and, during a fade, also runs `fading` on a copy and mixes the two |
 | `rv_fade_switching(&fade)` | 1 while a fade between a pass-through state and a running one lasts, see below |
-| `struct rv_effect`, `rv_effect_publish(&effect, &next, set, bytes)`, `rv_effect_pending(&effect, rate)`, `rv_effect_taken(&effect, rate, lead)` | what an effect keeps beside its two states: the handoff, the fade and the rate that plays, with `.api` set to the core's table. `pending` is 1 when a set waits and no on/off fade lasts, or the rate changed; `taken`, after a take, starts the fade with `lead` frames at the rate that played and ends it on a new rate |
+| `struct rv_effect`, `rv_effect_publish(&effect, &next, set, bytes)`, `rv_effect_pending(&effect, rate)`, `rv_effect_taken(&effect, rate, lead)` | what an effect keeps beside its two states: the handoff, the fade and the rate that plays. `pending` is 1 when a set waits and no on/off fade lasts, or the rate changed; `taken`, after a take, starts the fade with `lead` frames at the rate that played and ends it on a new rate |
 
 ```c
 static uint32_t on_output(uint32_t samples, uint32_t frames, uint32_t context, const void *next)
@@ -42,7 +42,7 @@ static uint32_t on_output(uint32_t samples, uint32_t frames, uint32_t context, c
     uint32_t rate;
     if (rv_audio_stereo16((const void *)context, frames, 0, UINT32_MAX, &rate))
         effect_process((int16_t *)samples, frames, rate);
-    return api->hook_next(next, samples, frames, context, 0, 0, 0);
+    return rv_hook_next(next, samples, frames, context, 0, 0, 0);
 }
 ```
 
@@ -54,9 +54,9 @@ A new state that must fill first, such as a look-ahead delay line, passes its le
 
 ## Keeping peaks under full scale
 
-A precut equal to an effect's largest gain does not prevent overs, because phase shifts can line up peaks. An effect that can go over writes int32 output at the S16 scale and passes it to an `rv_limiter` instead of saturating. The limiter ramps the gain down linearly over the 32 frames before an over, holds it until the last over has played, and returns to unity with a time constant of 4,096 frames (about 90 ms at 44.1 kHz). Both channels share the gain. At unity, samples pass unchanged, 32 frames late. Input above +24 dB is clamped first. A zeroed limiter is at rest.
+A precut equal to an effect's largest gain does not prevent overs, because phase shifts can line up peaks. An effect that can go over writes int32 output at the S16 scale and passes it to a `dsp_limiter` instead of saturating. The limiter ramps the gain down linearly over the 32 frames before an over, holds it until the last over has played, and returns to unity with a time constant of 4,096 frames (about 90 ms at 44.1 kHz). Both channels share the gain. At unity, samples pass unchanged, 32 frames late. Input above +24 dB is clamped first. A zeroed limiter is at rest.
 
-With fades, call `rv_fade_run_limited` instead of `rv_fade_run`. Its `run` reads S16 from `in`, writes at most `RV_LIMITER_CHUNK_FRAMES` wide frames to `out` and returns 1, or returns 0 without writing for a pass-through state such as Off. Two running states blend before the shared limiter. If one passes through, the other's limited output blends with the undelayed buffer. When turning on, rest the limiter and start the fade with a lead of at least `RV_LIMITER_FRAMES`. A pass-through `playing` with no fade costs nothing per sample.
+With fades, call `dsp_fade_run_limited` instead of `rv_fade_run`. Its `run` reads S16 from `in`, writes at most `DSP_LIMITER_CHUNK_FRAMES` wide frames to `out` and returns 1, or returns 0 without writing for a pass-through state such as Off. Two running states blend before the shared limiter. If one passes through, the other's limited output blends with the undelayed buffer. When turning on, rest the limiter and start the fade with a lead of at least `DSP_LIMITER_FRAMES`. A pass-through `playing` with no fade costs nothing per sample.
 
 Turning on or off shifts the output by the limiter's 32 frames, inside the blend. The blend is a brief comb filter (notches every 1,378 Hz from 689 Hz at 44.1 kHz). `rv_fade_switching(&fade)` is 1 during such a blend; take a pending set only once it is 0, as `rv_effect_pending` does:
 
@@ -74,7 +74,7 @@ static int run(void *state, const int16_t *in, int32_t *out, uint32_t frames)
     return 1;
 }
 
-rv_fade_run_limited(&effect.fade, &limiter, run, &playing, &fading, samples, frames);
+dsp_fade_run_limited(&effect.fade, &limiter, run, &playing, &fading, samples, frames);
 ```
 
-`rv_dsp.h` in the `dsp` library also has the biquad designs (`rv_dsp_biquad`, `rv_dsp_bishelf`, `rv_dsp_attenuate`, `rv_dsp_response`, `rv_dsp_peak`), the cascade that runs them with headroom between stages (`struct rv_dsp_stage`, `rv_dsp_stage_set`, `rv_dsp_cascade_run`, `rv_dsp_cascade_rest`) and, for filter designs and editor curves, `rv_exp`, `rv_log`, `rv_sin_cos`, `rv_sqrt` and `rv_decibels` in double precision. Use the double-precision calls on the UI task only.
+`dsp.h` in the `dsp` library also has the biquad designs (`dsp_biquad`, `dsp_bishelf`, `dsp_attenuate`, `dsp_response`, `dsp_peak`), the cascade that runs them with headroom between stages (`struct dsp_stage`, `dsp_stage_set`, `dsp_cascade_run`, `dsp_cascade_rest`) and, for filter designs and editor curves, `dsp_exp`, `dsp_log`, `dsp_sin_cos`, `dsp_sqrt` and `dsp_decibels` in double precision. Use the double-precision calls on the UI task only.

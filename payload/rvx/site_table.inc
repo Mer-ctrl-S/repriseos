@@ -147,6 +147,7 @@
     {0x3c632bd8, 0x0815cd54, 0xeb045491, CALL, 1, 1, 0x0}, /* AlbumArt_RendererDraw_call */
     {0x3e3549f3, 0x0815cd7c, 0xeb0435b2, CALL, 1, 1, 0x0}, /* AlbumArt_EdgeLines_call */
     {0x53a91735, 0x08263704, 0x0a000138, WORD, 0, 0, 0x0}, /* SelectionBar_StyleBranch_word */
+    {0x3d4ba6e8, 0x08263e10, 0x089d4eec, WORD, 0, 0, 0x0}, /* SelectionBar_TopLine_literal */
     {0x01b1b48a, 0x081ac834, 0xe92d4070, ENTRY, 1, 2, 0x0}, /* MediaArtworkProvider_GetSlotArtwork_entry */
     {0xde9baaa9, 0x08288b98, 0xebfa628e, CALL, 1, 2, 0x0}, /* UI_ProcessMessage_call */
     {0xf96f0726, 0x081893a8, 0xebfe923e, CALL, 0, 20, 0x0}, /* IAP_VerifyDeviceSignatureRSA_call */
@@ -190,9 +191,9 @@
     {0xfeb04f69, 0x089a5c60, 0x0822ad5c, VTABLE, 1, 3, 0x0}, /* TVEpisodes_Action_slot */
     {0x81c25998, 0x089a6d10, 0x08254c00, VTABLE, 1, 3, 0x0}, /* NestedVideoPlaylists_Action_slot */
     {0xf25c81d1, 0x08170360, 0xe12fff31, CALL, 1, 1, 0x0}, /* MediaPlayer_ToggleStopped_call */
-    {0xd61676dc, 0x08990cdc, 0x0816a04c, VTABLE, 1, 20, 0x0}, /* MediaListModel_IndexedProperty_slot */
-    {0xb65254fa, 0x08990c5c, 0x0816d508, VTABLE, 1, 1, 0x0}, /* MediaListModel_Destroy_slot */
-    {0xb34c6722, 0x0816d4fc, 0xeb000001, CALL, 1, 1, 0x0}, /* MediaListModel_Destroy_call */
+    {0x83c3f3a9, 0x08990cdc, 0x0816a04c, VTABLE, 1, 20, 0x0}, /* MediaListSelection_IndexedProperty_slot */
+    {0x09da5b53, 0x08990c5c, 0x0816d508, VTABLE, 1, 1, 0x0}, /* MediaListSelection_Destroy_slot */
+    {0x45fda06f, 0x0816d4fc, 0xeb000001, CALL, 1, 1, 0x0}, /* MediaListSelection_Destroy_call */
     {0xa26161c6, 0x081bb188, 0xe92d4ffe, ENTRY, 0, 2, 0x0}, /* MP4Parser_SeekAudioTrack_entry */
     {0x3154a8b1, 0x081bc0f4, 0xe1a01fc0, WORD, 0, 0, 0x0}, /* MP4Parser_ReadEditStartTest_word */
     {0x5fd1ded6, 0x081bc114, 0xe1a01fc0, WORD, 0, 0, 0x0}, /* MP4Parser_ReadEditEndTest_word */

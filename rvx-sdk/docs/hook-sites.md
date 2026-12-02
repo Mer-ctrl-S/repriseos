@@ -26,22 +26,22 @@ A row is `{id, address, stock word, kind, chain, argc, copy}`, with the site nam
 | `ENTRY` | the first word of a function |
 | `ENTRY_NORETURN` | as `ENTRY`; no row uses it |
 
-Every site is patched when the first handler binds and restored when the last one unbinds. A `CALL` over a `BL` or `BLX`, a `BRANCH` and a `VTABLE` chain end in Apple's original target. A `CALL` over another instruction and an `INSERT` chain end in a `hook_next` that returns 0, so the handler does the replaced instruction's work. An `ENTRY` patch is a `B` over the first word; the chain ends in a replay stub that runs the stock word and jumps to the second word, so the stock word must be position-independent. When the entry holds one of the payload's own two-word jumps, the chain ends in the payload's code. The `INSERT` vector restores every register, r0 included, and the flags, discards the handler's result and returns to the instruction after the patch. The only `INSERT` row, `TrackData_ArtworkId_word`, has its vector, slot and return address in `arm.S` and `hooks.c`; another `INSERT` row needs its own vector.
+Every site is patched when the first handler binds and restored when the last one unbinds. A `CALL` over a `BL` or `BLX`, a `BRANCH` and a `VTABLE` chain end in Apple's original target. A `CALL` over another instruction and an `INSERT` chain end in a `rv_hook_next` that returns 0, so the handler does the replaced instruction's work. An `ENTRY` patch is a `B` over the first word; the chain ends in a replay stub that runs the stock word and jumps to the second word, so the stock word must be position-independent. When the entry holds one of the payload's own two-word jumps, the chain ends in the payload's code. The `INSERT` vector restores every register, r0 included, and the flags, discards the handler's result and returns to the instruction after the patch. The only `INSERT` row, `TrackData_ArtworkId_word`, has its vector, slot and return address in `arm.S` and `hooks.c`; another `INSERT` row needs its own vector.
 
 Binding and unbinding run with IRQ and FIQ masked. A word in a read-only section is written through the uncached DRAM alias; every write cleans the data cache line and invalidates the instruction cache.
 
-`copy` hands the handler arguments from registers other than their own, such as callee-saved ones. Bits 0-15 hold four bits per argument 0 to 3 naming the register that supplies it, 0 for the argument's own register. Bits 16-19 name a register passed after Apple's stack arguments, the value `api->hook_next7` adds.
+`copy` hands the handler arguments from registers other than their own, such as callee-saved ones. Bits 0-15 hold four bits per argument 0 to 3 naming the register that supplies it, 0 for the argument's own register. Bits 16-19 name a register the dispatcher stores in the second word of the continuation `next` points at. The handler reads it with `rv_hook_added(next)` and passes Apple's arguments alone to `rv_hook_next`.
 
 ## Handlers
 
-A handler receives the Apple arguments followed by `next`: in the register after the last register argument, or for four register arguments as the first stack argument, ahead of Apple's stack arguments and the copied register. A handler gets at most eight values. Its result returns in r0; r1-r3 keep their values.
+A handler receives the Apple arguments followed by `next`: in the register after the last register argument, or for four register arguments as the first stack argument, ahead of Apple's stack arguments. A handler gets at most seven values. `next` is valid during the handler call only. Its result returns in r0; r1-r3 keep their values.
 
 | Mode | Behaviour |
 |---|---|
-| filter | may continue with `api->hook_next` or `api->hook_next7`, which pass 0 for unused trailing arguments, or return without them; on a chained site the filters run lowest priority first, equal priorities in binding order |
+| filter | may continue with `rv_hook_next`, which passes 0 for unused trailing arguments, or return without it; on a chained site the filters run lowest priority first, equal priorities in binding order |
 | replace | exclusive; binding it beside another handler, or a filter beside it, is a conflict |
 
-A handler must lie in the text of one of the extension's modules. Word sites take only replace hooks, whose word or pointer is written into the site. The core binds its own menu hooks without an owning extension. A failed bind of a descriptor hook stops the module from loading. A handler may unbind itself once its `hook_next` has returned.
+A handler must lie in the text of one of the extension's modules. Word sites take only replace hooks, whose word or pointer is written into the site. The core binds its own menu hooks without an owning extension. A failed bind of a descriptor hook stops the module from loading. A handler may unbind itself once its `rv_hook_next` has returned.
 
 An unbound handler is skipped by chains already running; its record is reused once no dispatch is in progress. When a module unloads, the core removes the bindings whose hook or handler lies in its image.
 

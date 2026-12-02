@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: GPL-3.0-only
 # Builds one extension into OUT/<id>.rvx from its manifest.toml: every module in
-# the manifest's order (main first), the libraries it lists and its assets.
+# the manifest's order (main first), the core and the libraries it lists, and
+# its assets.
 # A Makefile names each module's sources and includes this file:
 #
 #   main_SOURCES := main.c       # C and assembly sources of module `main`, as Thumb
@@ -29,10 +30,17 @@ endif
 ID := $(MANIFEST_ID)
 MODULES := $(MANIFEST_MODULES)
 LIBRARY_PATH ?= ..
-LIBRARIES := $(addprefix $(LIBRARY_PATH)/,$(MANIFEST_LIBRARIES))
+# A library the core answers itself is declared in the SDK as <id>.toml, its
+# header beside it. Any other library is an extension directory under
+# LIBRARY_PATH.
+sdk_library = $(wildcard $(SDK)/$(1).toml)
+library_manifest = $(or $(call sdk_library,$(1)),$(LIBRARY_PATH)/$(1)/manifest.toml)
+LIBRARIES := $(foreach l,$(MANIFEST_LIBRARIES),$(if $(call sdk_library,$(l)),,$(LIBRARY_PATH)/$(l)))
 ASSETS ?= $(MANIFEST_ASSETS)
-LIBRARY_MANIFESTS := $(addsuffix /manifest.toml,$(LIBRARIES))
-OPTIONAL_MANIFESTS := $(addsuffix /manifest.toml,$(addprefix $(LIBRARY_PATH)/,$(MANIFEST_OPTIONAL)))
+LIBRARY_MANIFESTS := $(foreach l,$(MANIFEST_LIBRARIES),$(call library_manifest,$(l)))
+OPTIONAL_MANIFESTS := $(foreach l,$(MANIFEST_OPTIONAL),$(call library_manifest,$(l)))
+# The core is the library every module imports its services from.
+CORE_MANIFEST ?= $(SDK)/core.toml
 
 CC := $(CROSS_COMPILE)gcc
 CFLAGS := -mcpu=arm926ej-s -mthumb -mthumb-interwork -mlong-calls -Os -std=c11 \
@@ -40,32 +48,28 @@ CFLAGS := -mcpu=arm926ej-s -mthumb -mthumb-interwork -mlong-calls -Os -std=c11 \
     -fno-unwind-tables -fno-asynchronous-unwind-tables -Wall -Wextra -Werror \
     -Wno-missing-field-initializers \
     -I$(SDK) $(addprefix -I,$(LIBRARIES)) $(EXTRA_CFLAGS)
-# Every source sees the optional libraries' exports declared weak, so a test
+# Every source sees the exports a core may lack declared weak: those of the
+# optional libraries and the core's newer than the manifest's api. A test
 # against NULL is kept, and a bare call to one fails to compile. The header is
 # replaced only when it changes, so an edit elsewhere in the manifest rebuilds
 # nothing.
-ifneq ($(OPTIONAL_MANIFESTS),)
 OPTIONAL_HEADER := $(OUT)/optional.h
 CFLAGS += -include $(OPTIONAL_HEADER)
-$(OPTIONAL_HEADER): manifest.toml $(OPTIONAL_MANIFESTS) $(SDK)/manifest.py | $(OUT)
-	$(PYTHON) $(SDK)/manifest.py optional $(OPTIONAL_MANIFESTS) > $@.new
+$(OPTIONAL_HEADER): manifest.toml $(CORE_MANIFEST) $(OPTIONAL_MANIFESTS) $(SDK)/manifest.py | $(OUT)
+	$(PYTHON) $(SDK)/manifest.py optional $< $(CORE_MANIFEST) $(OPTIONAL_MANIFESTS) > $@.new
 	cmp -s $@.new $@ && rm $@.new || mv $@.new $@
-endif
 ARM_CFLAGS := $(filter-out -mthumb,$(CFLAGS)) -marm -fno-optimize-sibling-calls
 LDFLAGS := -nostdlib -Wl,-T,$(SDK)/rvx.lds -Wl,--emit-relocs -Wl,--gc-sections \
     -Wl,--just-symbols=$(SDK)/$(RV_FIRMWARE_LD) -lgcc
 
-# A library's own exports stay through --gc-sections; the exports of the
-# listed libraries link as 0, and rvx-pack turns the words that name them
-# into imports the core fills in.
-SCRIPTS := $(OUT)/exports.ld
+# A library's own exports stay through --gc-sections; the exports of the core
+# and of the listed libraries link as 0, and rvx-pack turns the words that
+# name them into imports the loader fills in.
+SCRIPTS := $(OUT)/exports.ld $(OUT)/imports.ld
 $(OUT)/exports.ld: manifest.toml | $(OUT)
 	$(PYTHON) $(SDK)/manifest.py exports $< > $@
-ifneq ($(LIBRARIES),)
-SCRIPTS += $(OUT)/imports.ld
-$(OUT)/imports.ld: manifest.toml $(LIBRARY_MANIFESTS) | $(OUT)
-	$(PYTHON) $(SDK)/manifest.py imports $(LIBRARY_MANIFESTS) > $@
-endif
+$(OUT)/imports.ld: manifest.toml $(CORE_MANIFEST) $(LIBRARY_MANIFESTS) | $(OUT)
+	$(PYTHON) $(SDK)/manifest.py imports $(CORE_MANIFEST) $(LIBRARY_MANIFESTS) > $@
 comma := ,
 LDFLAGS += $(addprefix -Wl$(comma)-T$(comma),$(SCRIPTS))
 
@@ -98,10 +102,10 @@ $(foreach source,$(SDK_SOURCES),$(eval $(call sdk_rules,$(basename $(source)))))
 all: $(OUT)/$(ID).rvx
 
 ELVES := $(addprefix $(OUT)/,$(addsuffix .elf,$(MODULES)))
-$(OUT)/$(ID).rvx: manifest.toml $(ELVES) $(ASSETS) $(LIBRARY_MANIFESTS)
+$(OUT)/$(ID).rvx: manifest.toml $(ELVES) $(ASSETS) $(CORE_MANIFEST) $(LIBRARY_MANIFESTS)
 	$(PYTHON) $(SDK)/rvx-pack $@ $< $(ELVES) --prefix $(CROSS_COMPILE) \
 	    --api $(RV_API) --firmware $(RV_FIRMWARE_ID) \
-	    $(addprefix --library ,$(LIBRARY_MANIFESTS))
+	    $(addprefix --library ,$(CORE_MANIFEST) $(LIBRARY_MANIFESTS))
 
 $(OUT):
 	mkdir -p $@

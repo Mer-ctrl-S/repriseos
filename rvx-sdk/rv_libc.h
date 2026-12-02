@@ -39,17 +39,15 @@ RV_MODULE_CALL uint32_t rv_vformat(char *out, uint32_t capacity, const char *for
                                    va_list args);
 
 /* A duration as a track time: "3:07" under an hour, "1:02:03" from one. */
-RV_MODULE_CALL uint32_t rv_format_duration(char *out, uint32_t capacity,
-                                           uint32_t seconds);
+RV_MODULE_CALL uint32_t rv_format_duration(char *out, uint32_t capacity, uint32_t seconds);
 
 /* A whole value with `unit` after it: "-3 dB", "100 %". */
-RV_MODULE_CALL uint32_t rv_format_int(char *out, uint32_t capacity, int value,
-                                      const char *unit);
+RV_MODULE_CALL uint32_t rv_format_int(char *out, uint32_t capacity, int value, const char *unit);
 
 /* A value in tenths with one decimal and `unit` after it: "-0.5 dB", "0.7"
  * with "". A value above zero gets a plus when `plus` is set: "+12.0 dB". */
-RV_MODULE_CALL uint32_t rv_format_tenths(char *out, uint32_t capacity, int tenths,
-                                         int plus, const char *unit);
+RV_MODULE_CALL uint32_t rv_format_tenths(char *out, uint32_t capacity, int tenths, int plus,
+                                         const char *unit);
 
 /* A frequency: "60 Hz" below a kilohertz, then "1k Hz", "3.15k Hz". */
 RV_MODULE_CALL uint32_t rv_format_hz(char *out, uint32_t capacity, uint32_t hz);

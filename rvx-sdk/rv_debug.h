@@ -1,7 +1,8 @@
 /* SPDX-License-Identifier: GPL-3.0-only */
 
-/* What api->debug_info hands a debugger: where the core's state is in memory
- * and what a debugger may do that an extension may not. */
+/* What rv_debug_info hands a debugger: where the core's state is in memory
+ * and what a debugger may do that an extension may not. rv_debug_info may
+ * return NULL on a core without a debugger record. */
 
 #ifndef RV_DEBUG_H
 #define RV_DEBUG_H
@@ -16,30 +17,34 @@ enum rv_trace_kind {
     RV_TRACE_UNLOAD,          /* the owner; one of its modules unloads */
     RV_TRACE_ASSET_BEGIN,     /* the owner; an asset is read and decoded */
     RV_TRACE_ASSET_END,       /* the owner */
-    RV_TRACE_DECODE_BEGIN, /* bytes the lz decoder produces, for an asset or a core icon */
-    RV_TRACE_DECODE_END, /* 1 when the stream was whole */
+    RV_TRACE_DECODE_BEGIN,    /* bytes the lz decoder produces, for an asset or a core icon */
+    RV_TRACE_DECODE_END,      /* 1 when the stream was whole */
 };
 
 /* The record offsets are into the loader's per-extension record; `file` is
  * the NUL-terminated file name without .rvx, at most 32 bytes, `failure` a
- * byte, the others words. Grows like rv_api: test a newer entry with RV_HAS. */
+ * byte, the others words. */
 struct rv_debug_info {
-    uint32_t size;          /* bytes of this record */
     uint32_t core_build;    /* the core's git revision, 8 hex digits */
     const void *extensions; /* address of the pointer to the first record */
     uint16_t next, owner, file, live, peak, failure;
     const void *heap; /* Apple's MainHeap */
-    /* Turns the extension in /Reprise/Extensions/<file>.rvx on or off as Settings >
-     * Extensions does. UI task. */
-    int (*set_enabled)(const char *file, int enabled);
-    /* The arguments a filter on core site `site` (an RV_SITE_* id) receives:
-     * registers in bits 0-3, stack words in bits 4-5. -1 for an unknown id and
-     * for sites that take no filter (word, inserted and no-return sites). */
-    int (*site_argc)(uint32_t site);
-    /* The core's trace probe slot. A debugger stores a probe here, which the core
-     * calls at its tracepoints with an rv_trace_kind and its argument, and clears
-     * it before its module unloads; a tracepoint reads the slot once. */
-    void (*volatile *trace)(uint32_t kind, uint32_t argument);
 };
+
+/* Turns the extension in /Reprise/Extensions/<file>.rvx on or off as Settings >
+ * Extensions does. UI task. Returns RV_UNSUPPORTED on a core that does not
+ * turn extensions on and off while it runs. */
+int (rv_debug_set_enabled)(const char *file, int enabled);
+/* The arguments a filter on core site `site` (an RV_SITE_* id) receives:
+ * registers in bits 0-3, stack words in bits 4-5. -1 for an unknown id and
+ * for sites that take no filter (word, inserted and no-return sites). */
+int (rv_debug_site_argc)(uint32_t site);
+/* A trace probe: what the core calls at its tracepoints with an rv_trace_kind
+ * and its argument. */
+typedef void (*rv_trace_probe)(uint32_t kind, uint32_t argument);
+/* The core's trace probe slot. A debugger stores a probe there and clears it
+ * before its module unloads; a tracepoint reads the slot once. May return
+ * NULL on a core without tracepoints. */
+rv_trace_probe volatile *(rv_debug_trace_slot)(void);
 
 #endif

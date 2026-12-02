@@ -7,7 +7,6 @@
 #include "rv_menus.h"
 #include "rv_ui.h"
 
-static const struct rv_api *api;
 static rv_extension_handle self;
 
 static const char *const about[] = {"Hello from an extension."};
@@ -22,15 +21,11 @@ static const struct rv_menu_entry entries[] = {
 };
 
 static const struct rv_descriptor extension = {
-    .size = sizeof extension,
-    RV_SCREENS(screens),
-    RV_ENTRIES(entries),
+    .size = sizeof extension, RV_SCREENS(screens), RV_ENTRIES(entries),
 };
 
-const struct rv_descriptor *rv_module_entry(const struct rv_api *core,
-                                            rv_extension_handle handle)
+const struct rv_descriptor *rv_module_entry(rv_extension_handle handle)
 {
-    api = core;
     self = handle;
     return &extension;
 }

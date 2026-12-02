@@ -5,6 +5,9 @@
 #include "osos.h"
 #include "store.h"
 #include "../../game-sdk/runtime/native_directory.h"
+#include "../../rvx-sdk/rv_api.h"
+#include "../../rvx-sdk/rv_debug.h"
+#include "../../rvx-sdk/reprise.h"
 
 /* RVX format 1 and RVMF version 4, as emitted by Revola SDK 1.89. */
 struct rvx_header {
@@ -102,6 +105,30 @@ static int strings_valid(Pkg *p, unsigned off, unsigned count)
     return 1;
 }
 
+/* Content folder names: a capital, then 1 to 15 lower-case letters or digits,
+ * none of the runtime's own folders under /Reprise. */
+static int content_valid(Pkg *p, unsigned off, unsigned count)
+{
+    static const char *const own[] = {"Extensions", "Data", "Settings", "Firmware",
+                                      "Crashes"};
+    while (count--) {
+        const char *folder = p->strings + off;
+        unsigned n = 0;
+        if (*folder < 'A' || *folder > 'Z')
+            return 0;
+        for (const char *c = folder + 1; *c; c++, n++)
+            if (!((*c >= 'a' && *c <= 'z') || (*c >= '0' && *c <= '9')))
+                return 0;
+        if (n < 1 || n > 15)
+            return 0;
+        for (unsigned i = 0; i < sizeof own / sizeof own[0]; i++)
+            if (cfw_string_equal(folder, own[i]))
+                return 0;
+        off += n + 2;
+    }
+    return 1;
+}
+
 static int inspect(Pkg *p, void *f)
 {
     struct rvx_header h;
@@ -143,6 +170,7 @@ static int inspect(Pkg *p, void *f)
     if (table >= h.manifest_bytes || m->strings != h.manifest_bytes - table ||
         p->strings[m->strings - 1] || !strings_valid(p, m->text[0], 1) ||
         !strings_valid(p, m->content, m->content_count) ||
+        !content_valid(p, m->content, m->content_count) ||
         !strings_valid(p, m->libraries, m->library_count))
         return 0;
     const char *id = p->strings + m->text[0];
@@ -200,22 +228,43 @@ static Pkg *library(u32 hash)
     return NULL;
 }
 
-/* The library `reprise` comes from the core: RepriseOS services outside the
- * rv_api table. Extensions list it as optional, so they run on other cores. */
-static const struct {
-    const char *name;
+/* The exports of the libraries core (rvx-sdk/core.toml) and reprise
+ * (rvx-sdk/reprise.toml), sorted by name hash. The runtime answers both
+ * libraries itself. The firmware build generates the lists
+ * (patching/rvx_exports.py). */
+struct export {
+    u32 hash;
     const void *function;
-} reprise_exports[] = {
-    {"reprise_legacy_preference", cfw_store_get},
 };
+#define CORE_EXPORT(hash, function) {hash, (const void *)function},
+#define REPRISE_EXPORT CORE_EXPORT
+static const struct export core_exports[] = {
+#include "rvx_core_exports.inc"
+};
+static const struct export reprise_exports[] = {
+#include "rvx_reprise_exports.inc"
+};
+#undef CORE_EXPORT
+#undef REPRISE_EXPORT
 
-static int reprise_export(u32 symbol, u32 *value)
+uint32_t reprise_legacy_preference(uint32_t key, void *data, uint32_t capacity)
 {
-    for (unsigned i = 0; i < sizeof reprise_exports / sizeof *reprise_exports; i++)
-        if (rvx_hash(reprise_exports[i].name) == symbol) {
-            *value = (u32)reprise_exports[i].function;
-            return 1;
-        }
+    return cfw_store_get(key, data, capacity);
+}
+
+/* The export of name hash `symbol` in `table`, 0 when it has none. */
+static u32 find_export(const struct export *table, u32 count, u32 symbol)
+{
+    u32 low = 0, high = count;
+    while (low < high) {
+        u32 middle = (low + high) / 2;
+        if (table[middle].hash == symbol)
+            return (u32)table[middle].function;
+        if (table[middle].hash < symbol)
+            low = middle + 1;
+        else
+            high = middle;
+    }
     return 0;
 }
 
@@ -226,16 +275,23 @@ static int optional(const Pkg *p, unsigned index)
     return index >= (unsigned)(p->manifest->library_count - p->manifest->optional_count);
 }
 
+/* An import of the library core, which no manifest lists, never fails: an
+ * export this core lacks stays 0. */
 static int resolve(Pkg *p, const struct symbol_import *imp, u32 *value)
 {
+    if (imp->library == CORE_LIBRARY_HASH) {
+        *value = find_export(core_exports, sizeof core_exports / sizeof *core_exports,
+                             imp->symbol);
+        return 1;
+    }
     const char *s = p->strings + p->manifest->libraries;
     for (unsigned i = 0; i < p->manifest->library_count; i++) {
         if (rvx_hash(s) == imp->library) {
-            if (imp->library == rvx_hash("reprise")) {
-                if (reprise_export(imp->symbol, value))
-                    return 1;
-                *value = 0;
-                return optional(p, i);
+            if (imp->library == REPRISE_LIBRARY_HASH) {
+                *value = find_export(reprise_exports,
+                                     sizeof reprise_exports / sizeof *reprise_exports,
+                                     imp->symbol);
+                return *value || optional(p, i);
             }
             Pkg *lib = library(imp->library);
             if (lib && lib->state == 2) {
@@ -260,6 +316,20 @@ static int within(const struct rvx_module *m, const void *ptr, u32 count, u32 st
     u32 offset = (uintptr_t)ptr - (uintptr_t)m->image;
     return !count ||
            (!(offset & 3) && offset < m->size && count <= (m->size - offset) / stride);
+}
+
+/* A canvas's background: none, a colour role, a named bitmap or the About
+ * gradient. */
+static int valid_background(const struct rvx_module *m, const struct background *b)
+{
+    if (!b)
+        return 1;
+    if (!within(m, b, 1, sizeof *b))
+        return 0;
+    return (b->kind == RV_BACKGROUND_KIND_ROLE && b->role < RV_COLOR_ROLE_COUNT) ||
+           (b->kind == RV_BACKGROUND_KIND_BITMAP && b->bitmap &&
+            within(m, b->bitmap, 1, sizeof *b->bitmap) && b->bitmap->name) ||
+           b->kind == RV_BACKGROUND_KIND_ABOUT;
 }
 
 static int link_module(Pkg *p, u32 index, const struct module_header *h, File *file)
@@ -319,8 +389,8 @@ static int link_module(Pkg *p, u32 index, const struct module_header *h, File *f
         if (m->exports[i].offset >= m->size)
             return 0;
     cfw_rvx_sync(m->image, m->image + code);
-    typedef const struct rvx_descriptor *(*entry_fn)(const struct rvx_api *, Pkg *);
-    const struct rvx_descriptor *d = ((entry_fn)(m->image + h->entry))(&cfw_rvx_api, p);
+    typedef const struct rvx_descriptor *(*entry_fn)(Pkg *);
+    const struct rvx_descriptor *d = ((entry_fn)(m->image + h->entry))(p);
     if (!d)
         return index != 0 || p->manifest->category == 5;
     if (!within(m, d, 1, sizeof *d) || d->size != sizeof *d ||
@@ -331,9 +401,12 @@ static int link_module(Pkg *p, u32 index, const struct module_header *h, File *f
         (index == 0 && !rvx_entries_valid(p, d->entries, d->entry_count)))
         return 0;
     const struct screen *screens = d->screens;
-    for (u32 i = 0; i < d->screen_count; i++) /* kind 0: a list's rows */
-        if (screens[i].kind == 0 &&
-            !within(m, screens[i].list.rows, screens[i].list.count, sizeof(struct row)))
+    for (u32 i = 0; i < d->screen_count; i++)
+        if ((screens[i].kind == RV_SCREEN_KIND_LIST &&
+             !within(m, screens[i].list.rows, screens[i].list.count,
+                     sizeof(struct row))) ||
+            (screens[i].kind == RV_SCREEN_KIND_CANVAS &&
+             !valid_background(m, screens[i].canvas.background)))
             return 0;
     if (!rvx_stock_rows_valid(p, screens, d->screen_count, index == 0))
         return 0;
@@ -355,6 +428,7 @@ static void release(Pkg *p, struct rvx_module *m)
     rvx_remove_hooks(p, m);
     rvx_forget_colors(p, m->image, m->size);
     rvx_forget_provider(p, m->image, m->size);
+    rvx_forget_reload(p, m->image, m->size);
     osos_import_free(m->image);
     m->image = NULL;
     m->desc = NULL;
@@ -398,11 +472,9 @@ void rvx_unload(Pkg *p, u32 i)
 {
     if (i && i < p->manifest->modules && p->records[i].trigger == 2 &&
         p->records[i].preload != 0 && !p->modules[i].loading) {
-        for (struct frame *f = rvx_top; f; f = f->parent) {
-            if (f->ctx.self == p && f->module == i) {
-                p->modules[i].pending_unload = 1;
-                return;
-            }
+        if (rvx_module_open(p, i)) {
+            p->modules[i].pending_unload = 1;
+            return;
         }
         release(p, p->modules + i);
     }
@@ -448,13 +520,12 @@ static int start(Pkg *p)
     for (u32 i = 0; i < p->manifest->library_count; i++) {
         u32 hash = rvx_hash(s);
         Pkg *lib = library(hash);
-        if (hash != rvx_hash("reprise") && (!lib || !start(lib)) && !optional(p, i))
+        if (hash != REPRISE_LIBRARY_HASH && (!lib || !start(lib)) && !optional(p, i))
             goto failed;
         while (*s++) {
         }
     }
-    if (!rvx_preload_assets(p))
-        goto failed;
+    rvx_preload_assets(p);
     if (rvx_load_module(p, 0) != OK)
         goto failed;
     for (u32 i = 1; i < p->manifest->modules; i++)

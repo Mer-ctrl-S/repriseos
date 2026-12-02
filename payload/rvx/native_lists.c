@@ -314,14 +314,67 @@ uint32_t core_lists_stock_count(const struct screen *d)
     return n;
 }
 
+/* The ITEM table row of declared row `i` of a list, with its id in *item;
+ * NULL before the list is built. */
+static uint8_t *table_row(const struct core_screen *s, const struct screen *d,
+                          uint32_t i, uint32_t *item)
+{
+    uint32_t bytes;
+    *item = stock_at(d, i) ? d->list.rows[i].stock : CORE_SCREEN_ROWS(s) + 2 * i;
+    const void *items = stock(Resource_ITEM, s->id + 3, &bytes);
+    return items ? (uint8_t *)core_block_with_word(items, MenuRow_id, *item, &bytes)
+                 : NULL;
+}
+
+int core_lists_row_shown(const struct core_screen *s, const struct screen *d,
+                         uint32_t i)
+{
+    uint32_t item;
+    const uint8_t *row = table_row(s, d, i, &item);
+    if (row)
+        return row[MenuRow_visible] != 0;
+    return !stock_at(d, i) || rvx_stock_shown(item);
+}
+
+uint32_t core_lists_hidden(const struct core_screen *s, const struct screen *d)
+{
+    uint32_t n = 0;
+    for (uint32_t i = 0; d->kind == RV_SCREEN_KIND_LIST && i < d->list.count; i++)
+        n += !core_lists_row_shown(s, d, i);
+    return n;
+}
+
+void core_lists_ask_available(const struct core_screen *s, const struct screen *d,
+                              const struct context *ctx)
+{
+    if (d->kind != RV_SCREEN_KIND_LIST || !d->list.available)
+        return;
+    /* A stock row follows Apple. */
+    for (uint32_t i = 0; i < d->list.count; i++)
+        if (!stock_at(d, i)) {
+            uint32_t item;
+            uint8_t *row = table_row(s, d, i, &item);
+            rvx_set_row(row, item, (uint8_t)(d->list.available(ctx, i) != 0), 1);
+        }
+}
+
 uint32_t core_lists_initial_layout(const struct core_screen *s, const struct screen *d,
                                    int split)
 {
-    /* The highlight starts on the first shown row. */
-    for (uint32_t i = 0;
-         split && pane_follows(d) && i < d->list.count && stock_at(d, i); i++)
-        if (rvx_stock_shown(d->list.rows[i].stock))
+    /* The highlight starts on the first shown row, declared or hosted: a
+     * stock row opens on its layout clone, a row with a pane on the split
+     * layout of its box. */
+    if (split && pane_follows(d) && d->kind == RV_SCREEN_KIND_LIST) {
+        uint32_t i;
+        const struct installed *guest = rvx_guest_at(s, d, 0, &i);
+        if (guest && core_lists_per_row_pane(d))
+            return core_lists_pane_layout(s, d, rvx_guest_plain(guest));
+        if (!guest && i < d->list.count && stock_at(d, i))
             return stock_clone(s, d, i);
+        if (!guest && i < d->list.count && core_lists_per_row_pane(d))
+            return core_lists_pane_layout(s, d,
+                                          core_lists_plain_pane(&d->list.panes[i]));
+    }
     return core_lists_screen_id(s, split) + 1;
 }
 
@@ -413,6 +466,7 @@ static const uint8_t *prototype(const struct core_screen *s, uint32_t i, int *va
         return core_lists_prototype(1);
     switch (d->kind) {
     case RV_SCREEN_KIND_CHOICE:
+        return stock_row(RES_Settings_EQ_Items, RES_Settings_EQ_Item);
     case RV_SCREEN_KIND_MULTI_CHOICE:
         return stock_row(RES_Settings_MainMenu_Items, RES_Settings_MainMenu_Item);
     default:
@@ -442,8 +496,7 @@ static int write_rows(struct core_screen *s, uint8_t *scratch)
                                                                 : RV_DETAIL_BESIDE;
         int action = d->kind == RV_SCREEN_KIND_LIST &&
                      d->list.rows[i].kind == RV_ROW_KIND_ACTION;
-        int checked =
-            d->kind == RV_SCREEN_KIND_CHOICE || d->kind == RV_SCREEN_KIND_MULTI_CHOICE;
+        int checked = d->kind == RV_SCREEN_KIND_MULTI_CHOICE;
         uint32_t words[6] = {MenuRow_id,
                              item,
                              MenuRow_title,
@@ -498,8 +551,7 @@ static int write_rows(struct core_screen *s, uint8_t *scratch)
             native_set(Resource_SORC, source, bindings, sizeof bindings);
         } else if (value)
             core_set_source2(source, item, source, SourceDestination_InlineValue);
-        else if (d->kind == RV_SCREEN_KIND_MULTI_CHOICE ||
-                 d->kind == RV_SCREEN_KIND_CHOICE)
+        else if (d->kind == RV_SCREEN_KIND_MULTI_CHOICE)
             core_set_source2(source, item, item, SourceDestination_RowBitmap);
         else
             core_set_source(source, item, 1);

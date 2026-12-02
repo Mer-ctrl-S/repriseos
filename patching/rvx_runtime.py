@@ -4,6 +4,7 @@
 import struct
 from concurrent.futures import ThreadPoolExecutor
 
+from . import rvx_exports
 from .symbols import read, require
 from .toolchain import FLAGS, run
 
@@ -38,6 +39,7 @@ def build_trailer(source, directory, resident, prefix, jobs, defines=()):
     )
 
     sources.append(source.parent / "rvx-sdk/rv_libc.c")
+    rvx_exports.write(directory)
 
     def compile_unit(path):
         obj = path.with_suffix(".o").name

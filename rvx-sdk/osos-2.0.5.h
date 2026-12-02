@@ -520,7 +520,8 @@ void GameMetadata_PhotoLibraryDestroy(int32_t photo_library);
 uint32_t GameMetadata_PhotoLibraryGetAlbumCount(int32_t photo_library);
 uint32_t GameMetadata_PhotoLibraryGetImageCount(int32_t photo_library);
 uint32_t GameMetadata_PhotoLibraryGetFormatCount(int32_t photo_library);
-int32_t GameMetadata_PhotoLibraryFindAlbum(int32_t photo_library, const char *name);
+int32_t GameMetadata_PhotoLibraryFindAlbum(int32_t photo_library, const char *name,
+                                           int32_t name_bytes);
 int32_t GameMetadata_PhotoLibraryGetAlbumAt(int32_t photo_library, uint32_t index);
 int32_t GameMetadata_PhotoLibraryGetImageAt(int32_t photo_library, uint32_t index);
 int32_t GameMetadata_PhotoLibraryGetImageById(int32_t photo_library,
@@ -850,9 +851,9 @@ int EventManager_PostMessage(const void *message, int priority_queue);
 void *EventManager_AllocEvent(void);
 void EventManager_FreeEvent(void *event);
 uint32_t EventManager_CountFreeEvents(void);
-int MediaListModel_GetIndexedProperty(void *model, uint32_t type, uint32_t property,
-                                      int row, uintptr_t *out);
-void *MediaListModel_Destroy(void *model);
+int MediaListSelection_GetIndexedProperty(void *selection, uint32_t type,
+                                          uint32_t property, int row, uintptr_t *out);
+void *MediaListSelection_Destroy(void *selection);
 uint32_t MediaPlayer_GetPosition(void *player);
 void MediaPlayer_InitializePlaybackList(void *player, uint32_t shuffle,
                                         uint32_t repeat);
@@ -1069,8 +1070,8 @@ int ArtworkSession_BindQuery(void *session);
 int ArtworkSession_Center(void *session, int absolute, int value);
 int ArtworkWindow_Center(void *window, int absolute, int value);
 int ArtworkSession_Start(void *session);
-int PlaybackArtwork_GetImage(void *session, void *out_image, int index,
-                             uint8_t *out_available, int format);
+int ArtworkSession_GetImage(void *session, void *out_image, int index,
+                            uint8_t *out_available, int format);
 void *AlbumArtworkProvider_Create(uint32_t source_kind, uint32_t selector);
 void *Genius_GetInstance(void);
 int Genius_MapVisibleRow(void *genius, int row);
@@ -1466,7 +1467,7 @@ void Scheduler_YieldOrDelay(uint32_t delay);
 void *IRQ_Dispatch(uint32_t *frame);
 uint32_t Clock_GetMicroseconds(void);
 int RTC_ReadDateTime(struct DateTime *out);
-void RTC_GetZoneOffsets(int16_t *zone_minutes, uint8_t *dst_minutes);
+int RTC_GetZoneOffsets(int16_t *zone_minutes, uint8_t *dst_minutes);
 int TimeZone_GetOffsetMinutes(uint32_t zone_id);
 int TimeZone_IsDSTActive(uint32_t zone_id);
 char *SetWarmBootModeTag(uint32_t mode);
@@ -1768,6 +1769,12 @@ void *Layout_Destruct(void *layout);
 uint32_t SettingsMenuListController_Deactivate(void *controller, uint32_t leaving);
 uint32_t GamesMenuController_Deactivate(void *controller, uint32_t leaving);
 int ResourceScreen_HandleEvent(void *controller, void *event);
+int CoverFlowScreen_HandleEvent(void *controller, void *event);
+int CoverFlowController_TransitionEnded(void *controller, uint8_t show_reason);
+uint32_t CoverFlowController_Deactivate(void *controller, uint32_t leaving);
+void UI_FinishTransition(void *manager, uint32_t serial);
+void UI_RemovePendingAnimation(void *manager, uint32_t animation_id);
+void AnimationScheduler_ReapFinished(void *scheduler);
 int ScreenController_DispatchNamedEvent(void *controller, void *event);
 int BrightnessController_HandleEvent(void *controller, void *event);
 int BrightnessController_HandleWheel(void *controller, void *event);
@@ -1784,13 +1791,27 @@ void BitmapView_SizeToBitmap(void *view);
 void BitmapView_InvalidateBitmap(void *view);
 void *Object_GetInterface(void *object, uint32_t interface);
 uint8_t Layout_GetKind(void *layout);
+void UI_AnimateInstanceIn(void *manager, void *instance, int popping, int transition_5,
+                          uint32_t old_kind, uint32_t new_kind);
+void UI_AnimateInstanceOut(void *manager, void *instance, int popping, int transition_5,
+                           uint32_t old_kind, uint32_t new_kind);
+void UI_ShowInstanceView(void *manager, void *view, int after_slides);
+void UI_HideInstanceView(void *manager, void *view, int after_slides);
+void UI_StartPendingAnimations(void *manager);
 int UI_InstanceEnterStyle(void *manager, void *instance, int transition_5,
                           int other_kind);
 int UI_InstanceLeaveStyle(void *manager, void *instance, int transition_5,
                           int other_kind);
+void UI_SlideLayerIn(void *manager, void *view, uint32_t layer, int from_left,
+                     int own_layer);
+void UI_SlideLayerOut(void *manager, void *view, uint32_t layer, int to_left,
+                      int own_layer, int ease_in);
+void UI_SlideStatusBarChildren(void *manager, void *view, int from_above,
+                               int by_height);
+void UI_SlideStatusBarChildrenOut(void *manager, void *view, int upward);
 void *UI_GetCompositorLayer(void *layers, uint32_t index);
 int UI_EmitControllerEvent(void *controller, void *event_name);
-void *ControllerLayoutCache_GetOrInsert(void *definition, uint32_t layout_id);
+void *ScreenDefinition_GetOrInsertLayout(void *definition, uint32_t layout_id);
 void *UI_CreateTemplateFromResource(void *context, void *owner, void *event_target,
                                     const void *options, uint32_t view_id,
                                     uint32_t argument);
@@ -1958,7 +1979,7 @@ extern void *DiskModeModel_Instance;
 extern void *const DiskModeController_vtable[];
 extern void *const DiskModeScreenController_vtable[];
 extern void *const DiskModeModel_vtable[];
-extern void *const ScreenController_vtable[];
+extern void *const ResourceScreenController_vtable[];
 extern void *const View_vtable[];
 extern void *const BitmapView_vtable[];
 extern uint32_t SleepTimerChoices[];
@@ -1966,17 +1987,17 @@ extern void *const TemplateView_vtable[];
 extern void *const ProgressBar_vtable[];
 extern void *const ProgressBarStyle8_vtable[];
 extern void *const SportTimerChosenDispatcher_vtable[];
-extern void *const SettingsMenuListController_vtable[];
-extern void *const ExtrasMenuController_vtable[];
-extern void *const GamesMenuController_vtable[];
-extern void *const ArtistsController_vtable[];
-extern void *const AlbumsController_vtable[];
-extern void *const NestedPlaylistsController_vtable[];
-extern void *const NestedVideoPlaylistsController_vtable[];
-extern void *const ITunesUEpisodesController_vtable[];
-extern void *const AudiobooksController_vtable[];
-extern void *const MoviesController_vtable[];
-extern void *const TVEpisodesController_vtable[];
+extern void *const SettingsMenuListScreenController_vtable[];
+extern void *const ExtrasMenuScreenController_vtable[];
+extern void *const GamesMenuScreenController_vtable[];
+extern void *const ArtistsScreenController_vtable[];
+extern void *const AlbumsScreenController_vtable[];
+extern void *const NestedPlaylistsScreenController_vtable[];
+extern void *const NestedVideoPlaylistsScreenController_vtable[];
+extern void *const ITunesUEpisodesScreenController_vtable[];
+extern void *const AudiobooksScreenController_vtable[];
+extern void *const MoviesScreenController_vtable[];
+extern void *const TVEpisodesScreenController_vtable[];
 extern uint8_t Navigator[];
 extern uint8_t NavigatorProperties[];
 extern void *const TextView_vtable[];
@@ -1985,8 +2006,8 @@ extern void *const MenuList_vtable[];
 extern void *const TextMenuRow_vtable[];
 extern void *const MenuListModel_vtable[];
 extern void *const GLAlbumArtView_vtable[];
-extern uint8_t SelectionBar_RamGradient[2][4];
-extern uint8_t SelectionBar_RamHighlight[4];
+extern uint8_t SelectionBar_RamGradientStart[4];
+extern uint8_t SelectionBar_RamGradientEnd[4];
 extern uint8_t SelectionGradient_Bitmap[];
 extern void *MediaArtworkProvider;
 extern const int32_t MediaArtworkShowcaseAlbumsPerBlock[4];
@@ -2757,8 +2778,8 @@ extern const int32_t MediaArtworkShowcaseAlbumLimit[4];
 #define ADDR_EventManager_FreeEvent 0x081214d4
 #define ADDR_EventManager_CountFreeEvents 0x08121734
 #define ADDR_InputEvent_BuildName 0x0826c1b8
-#define ADDR_MediaListModel_GetIndexedProperty 0x0816a04c
-#define ADDR_MediaListModel_Destroy 0x0816d508
+#define ADDR_MediaListSelection_GetIndexedProperty 0x0816a04c
+#define ADDR_MediaListSelection_Destroy 0x0816d508
 #define ADDR_MediaPlayer_GetPosition 0x0816f704
 #define ADDR_MediaPlayer_InitializePlaybackList 0x08170b6c
 #define ADDR_MediaPlayer_IsStopped 0x08172568
@@ -2954,7 +2975,7 @@ extern const int32_t MediaArtworkShowcaseAlbumLimit[4];
 #define ADDR_ArtworkSession_Center 0x082221f0
 #define ADDR_ArtworkWindow_Center 0x0820b29c
 #define ADDR_ArtworkSession_Start 0x08221d80
-#define ADDR_PlaybackArtwork_GetImage 0x082168f0
+#define ADDR_ArtworkSession_GetImage 0x082168f0
 #define ADDR_ArtworkSource_CreateProvider 0x08138b84
 #define ADDR_AlbumArtworkProvider_Create 0x08140030
 #define ADDR_Genius_GetInstance 0x08121a4c
@@ -3657,6 +3678,14 @@ extern const int32_t MediaArtworkShowcaseAlbumLimit[4];
 #define ADDR_SettingsMenuListController_Deactivate 0x083a4a90
 #define ADDR_GamesMenuController_Deactivate 0x0839736c
 #define ADDR_ResourceScreen_HandleEvent 0x08398bdc
+#define ADDR_ResourceScreen_SwitchLayout 0x08398a70
+#define ADDR_CoverFlowScreen_HandleEvent 0x0839a920
+#define ADDR_CoverFlowController_TransitionEnded 0x081632b4
+#define ADDR_CoverFlowController_Deactivate 0x08163084
+#define ADDR_LayoutManager_HandleEvent 0x0817a10c
+#define ADDR_UI_FinishTransition 0x081798ec
+#define ADDR_UI_RemovePendingAnimation 0x081743a0
+#define ADDR_AnimationScheduler_ReapFinished 0x08163944
 #define ADDR_ScreenController_DispatchNamedEvent 0x0812a070
 #define ADDR_BrightnessController_HandleEvent 0x081ec9d4
 #define ADDR_BrightnessController_HandleWheel 0x081ec864
@@ -3675,6 +3704,9 @@ extern const int32_t MediaArtworkShowcaseAlbumLimit[4];
 #define ADDR_Layout_GetKind 0x081d6ad4
 #define ADDR_UI_AnimateInstanceIn 0x081774c8
 #define ADDR_UI_AnimateInstanceOut 0x08177d84
+#define ADDR_UI_ShowInstanceView 0x08174abc
+#define ADDR_UI_HideInstanceView 0x081749d0
+#define ADDR_UI_StartPendingAnimations 0x081788ac
 #define ADDR_UI_AnimateSharedInstance 0x08176b28
 #define ADDR_UI_InstanceEnterStyle 0x08179d04
 #define ADDR_UI_InstanceLeaveStyle 0x0817a040
@@ -3683,12 +3715,13 @@ extern const int32_t MediaArtworkShowcaseAlbumLimit[4];
 #define ADDR_UI_MoveViewToLayer 0x08179684
 #define ADDR_UI_HoldViewInBackgroundLayer 0x08179dbc
 #define ADDR_UI_SlideStatusBarChildren 0x08178e2c
+#define ADDR_UI_SlideStatusBarChildrenOut 0x081794fc
 #define ADDR_UI_SlideLayerFromPane 0x081790ec
 #define ADDR_UI_GetCompositorLayer 0x0826dfec
 #define ADDR_SportTimerChosenDispatcher_Activate 0x0821abc4
 #define ADDR_UI_EmitControllerEvent 0x0812a150
-#define ADDR_ScreenController_ShowLayout 0x08398a94
-#define ADDR_ControllerLayoutCache_GetOrInsert 0x0813ca2c
+#define ADDR_ResourceScreen_ShowLayout 0x08398a94
+#define ADDR_ScreenDefinition_GetOrInsertLayout 0x0813ca2c
 #define ADDR_UI_CreateTemplateFromResource 0x081df580
 #define ADDR_UI_ConstructLayout 0x081d6adc
 #define ADDR_UIntPointerMap_GetOrInsert 0x083d25fc
@@ -3861,7 +3894,7 @@ extern const int32_t MediaArtworkShowcaseAlbumLimit[4];
 #define ADDR_DiskModeController_vtable 0x0898ed9c
 #define ADDR_DiskModeScreenController_vtable 0x0899e154
 #define ADDR_DiskModeModel_vtable 0x0898eec8
-#define ADDR_ScreenController_vtable 0x0899d3fc
+#define ADDR_ResourceScreenController_vtable 0x0899d3fc
 #define ADDR_View_vtable 0x089ad8ec
 #define ADDR_BitmapView_vtable 0x08988900
 #define ADDR_SleepTimerChoices 0x089d3980
@@ -3869,17 +3902,17 @@ extern const int32_t MediaArtworkShowcaseAlbumLimit[4];
 #define ADDR_ProgressBar_vtable 0x0899a3dc
 #define ADDR_ProgressBarStyle8_vtable 0x0899ab84
 #define ADDR_SportTimerChosenDispatcher_vtable 0x089a72dc
-#define ADDR_SettingsMenuListController_vtable 0x089a3ae0
-#define ADDR_ExtrasMenuController_vtable 0x0899cb30
-#define ADDR_GamesMenuController_vtable 0x0899c798
-#define ADDR_ArtistsController_vtable 0x089a40e4
-#define ADDR_AlbumsController_vtable 0x089a3514
-#define ADDR_NestedPlaylistsController_vtable 0x089a6380
-#define ADDR_NestedVideoPlaylistsController_vtable 0x089a6bfc
-#define ADDR_ITunesUEpisodesController_vtable 0x089a67ec
-#define ADDR_AudiobooksController_vtable 0x089a59d4
-#define ADDR_MoviesController_vtable 0x089a3980
-#define ADDR_TVEpisodesController_vtable 0x089a5b4c
+#define ADDR_SettingsMenuListScreenController_vtable 0x089a3ae0
+#define ADDR_ExtrasMenuScreenController_vtable 0x0899cb30
+#define ADDR_GamesMenuScreenController_vtable 0x0899c798
+#define ADDR_ArtistsScreenController_vtable 0x089a40e4
+#define ADDR_AlbumsScreenController_vtable 0x089a3514
+#define ADDR_NestedPlaylistsScreenController_vtable 0x089a6380
+#define ADDR_NestedVideoPlaylistsScreenController_vtable 0x089a6bfc
+#define ADDR_ITunesUEpisodesScreenController_vtable 0x089a67ec
+#define ADDR_AudiobooksScreenController_vtable 0x089a59d4
+#define ADDR_MoviesScreenController_vtable 0x089a3980
+#define ADDR_TVEpisodesScreenController_vtable 0x089a5b4c
 #define ADDR_Navigator 0x08a822cc
 #define ADDR_NavigatorProperties 0x08a82268
 #define ADDR_TextView_vtable 0x089af07c
@@ -3888,8 +3921,8 @@ extern const int32_t MediaArtworkShowcaseAlbumLimit[4];
 #define ADDR_TextMenuRow_vtable 0x0899b904
 #define ADDR_MenuListModel_vtable 0x08992c70
 #define ADDR_GLAlbumArtView_vtable 0x08990618
-#define ADDR_SelectionBar_RamGradient 0x089d4ee8
-#define ADDR_SelectionBar_RamHighlight 0x089d4eec
+#define ADDR_SelectionBar_RamGradientStart 0x089d4ee8
+#define ADDR_SelectionBar_RamGradientEnd 0x089d4eec
 #define ADDR_SelectionGradient_Bitmap 0x08a82324
 #define ADDR_MediaArtworkProvider 0x089d4c74
 #define ADDR_MediaArtworkShowcaseAlbumsPerBlock 0x083ecfb0
@@ -3948,10 +3981,10 @@ extern const int32_t MediaArtworkShowcaseAlbumLimit[4];
 #define SITE_IAP_VerifyDeviceSignatureAlternate_call 0x081893fc
 #define SITE_HoldSwitch_NotifyRawChange_call 0x08055b44
 #define SITE_InputWheel_ConsumeMotionAndExtra_entry 0x080d1a78
-#define SITE_MediaListModel_IndexedProperty_slot 0x08990cdc
+#define SITE_MediaListSelection_IndexedProperty_slot 0x08990cdc
 #define SITE_NowPlayingModel_Property_slot 0x08998708
-#define SITE_MediaListModel_Destroy_slot 0x08990c5c
-#define SITE_MediaListModel_Destroy_call 0x0816d4fc
+#define SITE_MediaListSelection_Destroy_slot 0x08990c5c
+#define SITE_MediaListSelection_Destroy_call 0x0816d4fc
 #define SITE_MediaPlayer_ToggleStopped_call 0x08170360
 #define SITE_AlbumSubtitle_slot 0x0898cbf4
 #define SITE_Albums_CancelAppend_call 0x0821c004
@@ -4277,7 +4310,7 @@ extern const int32_t MediaArtworkShowcaseAlbumLimit[4];
 #define SITE_AlbumArt_RendererDraw_call 0x0815cd54
 #define SITE_AlbumArt_EdgeLines_call 0x0815cd7c
 #define SITE_SelectionBar_StyleBranch_word 0x08263704
-#define SITE_SelectionBar_Highlight_literal 0x08263e10
+#define SITE_SelectionBar_TopLine_literal 0x08263e10
 #define SITE_SelectionBar_Gradient_literal 0x08263e14
 #define SITE_MediaArtworkProvider_GetSlotArtwork_entry 0x081ac834
 #define SITE_MediaArtworkProvider_LoadShowcases_entry 0x081ad33c
@@ -4982,10 +5015,10 @@ extern const int32_t MediaArtworkShowcaseAlbumLimit[4];
 #define TrackData_default_extension 0x918
 #define TrackData_genius_playlist_size 0x90c
 #define TrackData_genius_playlist_min 0x90e
-#define MediaListModel_source 0x18
-#define MediaListModel_all_row 0x25
-#define MediaListModel_status_icon 0x258
-#define MediaListModel_selected_status_icon 0x310
+#define MediaListSelection_model 0x18
+#define MediaListSelection_all_row 0x25
+#define MediaListSelection_status_icon 0x258
+#define MediaListSelection_selected_status_icon 0x310
 #define Genius_builder 0x2c
 #define Genius_enabled 0x34
 #define Genius_playlist_size 0x36
@@ -5233,12 +5266,13 @@ extern const int32_t MediaArtworkShowcaseAlbumLimit[4];
 #define ScreenController_selection_model 0x44
 #define ScreenController_pop_method 0xbc
 #define ScreenController_switch_layout_method 0x120
+#define ScreenController_transition_ended_method 0x108
 #define ScreenController_emit_event_method 0x11c
 #define ScreenController_pop_self_method 0xb8
 #define ScreenController_named_event_method 0x110
-#define ScreenController_show_layout_method 0x124
+#define ResourceScreenController_show_layout_method 0x124
 #define ScreenController_action_method 0x114
-#define ScreenController_vtable_bytes 0x128
+#define ResourceScreenController_vtable_bytes 0x128
 #define ScreenController_screen 0xb4
 #define ScreenController_settings_model 0xb0
 #define ScreenController_event_method 0x30
@@ -5368,6 +5402,8 @@ extern const int32_t MediaArtworkShowcaseAlbumLimit[4];
 #define LayoutInstance_id 0x8
 #define LayoutScreen_id 0x4
 #define ResourceScreenController_screen_definition 0xb0
+#define ResourceScreenController_layout 0xe0
+#define ResourceScreenController_show_reason 0xe4
 #define ResourceScreenController_bytes 0xec
 #define ExtrasMenuController_screen_definition 0xb8
 #define ExtrasMenuController_bytes 0xf4
@@ -5446,6 +5482,9 @@ extern const int32_t MediaArtworkShowcaseAlbumLimit[4];
 #define LayoutManager_layout 0x28
 #define LayoutManager_kind 0x2c
 #define LayoutManager_saved_transition 0x80
+#define LayoutManager_transition_serial 0x70
+#define LayoutManager_start_time 0x84
+#define LayoutManager_instance_group 0xcd
 #define ViewOptions_left_offset 0x0
 #define ViewOptions_top_offset 0xc
 #define ViewOptions_bottom_offset 0x18
@@ -5495,20 +5534,20 @@ extern const int32_t MediaArtworkShowcaseAlbumLimit[4];
 #define MediaListController_map_visible_row_method 0x130
 #define MediaListController_model 0xb4
 #define SongListController_context_row 0xd4
-#define SongListController_layout_cache 0xd8
+#define SongListController_screen_definition 0xd8
 #define SongListController_layout 0x108
 #define GeniusController_context_row 0xd4
-#define GeniusController_layout_cache 0xd8
+#define GeniusController_screen_definition 0xd8
 #define GeniusController_layout 0x108
 #define NestedPlaylistsController_context_row 0xe8
-#define NestedPlaylistsController_layout_cache 0xf0
+#define NestedPlaylistsController_screen_definition 0xf0
 #define NestedPlaylistsController_layout 0x120
-#define ArtistsController_layout_cache 0xd4
+#define ArtistsController_screen_definition 0xd4
 #define ArtistsController_layout 0x104
-#define AlbumsController_layout_cache 0xd8
+#define AlbumsController_screen_definition 0xd8
 #define AlbumsController_layout 0x108
 #define MainMediaMenu_preview_kind 0xb0
-#define NowPlayingController_layout_cache 0xec
+#define NowPlayingController_screen_definition 0xec
 #define NowPlayingController_layout 0x11c
 #define Navigator_top_controller 0x4
 #define TextView_context 0xa4
@@ -5517,18 +5556,18 @@ extern const int32_t MediaArtworkShowcaseAlbumLimit[4];
 #define ScreenLayoutEntry_kind 0x4
 #define ScreenLayoutEntry_refresh 0x8
 #define ScreenLayoutEntry_bytes 0xc
-#define PodcastEpisodesController_layout_cache 0xd0
+#define PodcastEpisodesController_screen_definition 0xd0
 #define PodcastEpisodesController_layout 0x100
-#define ITunesUEpisodesController_layout_cache 0xd0
+#define ITunesUEpisodesController_screen_definition 0xd0
 #define ITunesUEpisodesController_layout 0x100
-#define AudiobooksController_layout_cache 0xd8
+#define AudiobooksController_screen_definition 0xd8
 #define AudiobooksController_layout 0x108
-#define MoviesController_layout_cache 0xd4
+#define MoviesController_screen_definition 0xd4
 #define MoviesController_layout 0x104
-#define TVEpisodesController_layout_cache 0xd0
+#define TVEpisodesController_screen_definition 0xd0
 #define TVEpisodesController_layout 0x100
 #define NestedVideoPlaylistsController_context_row 0xe8
-#define NestedVideoPlaylistsController_layout_cache 0xf4
+#define NestedVideoPlaylistsController_screen_definition 0xf4
 #define NestedVideoPlaylistsController_layout 0x124
 #define MediaArtworkProvider_lock 0x18
 #define MediaArtworkProvider_state 0x20
@@ -5941,7 +5980,7 @@ extern const int32_t MediaArtworkShowcaseAlbumLimit[4];
 #define MediaListFlags_Shuffled 0x1
 #define MediaListFlags_ShuffleAlbums 0x2
 #define MediaListFlags_ShuffleOrderBuilt 0x4
-#define MediaListFlags_PlaybackList 0x80
+#define MediaListFlags_Unlisted 0x80
 #define MediaListOrderFlags_Reversed 0x4
 #define MediaListOrderFlags_Restricted 0x40
 #define MediaEntryFlags_Group 0x100
@@ -6069,8 +6108,8 @@ extern const int32_t MediaArtworkShowcaseAlbumLimit[4];
 #define FileStatus_VolumeUnavailable 0x2
 #define FileStatus_BadHandle 0x4
 #define FileStatus_NotFound 0x7
-#define FileStatus_OpenForWrite 0x9
-#define FileStatus_OpenForRead 0xa
+#define FileStatus_OpenForRead 0x9
+#define FileStatus_OpenForWrite 0xa
 #define FileStatus_ListTruncated 0x14
 #define FileStatus_NotPermitted 0x15
 #define FileStatus_NoSlot 0x19
@@ -6209,6 +6248,14 @@ extern const int32_t MediaArtworkShowcaseAlbumLimit[4];
 #define MenuRowStyle_Artwork 0xd
 #define MenuRowStyle_ArtworkSubmenu 0xe
 #define MenuRowStyle_InlineValue 0xc
+#define InstanceStyle_InPlace 0x0
+#define InstanceStyle_InPlaceAfterSlides 0x1
+#define InstanceStyle_StatusBarFromAbove 0x5
+#define InstanceStyle_StillLayer2 0xc
+#define InstanceStyle_StillLayer1 0xd
+#define ShowReason_Push 0x0
+#define ShowReason_Return 0x1
+#define ShowReason_Switch 0x2
 #define Event_ModelChange 0x13
 #define SourceDestination_InlineValue 0xa
 #define SourceDestination_RowBitmap 0xc
@@ -6463,7 +6510,7 @@ extern const int32_t MediaArtworkShowcaseAlbumLimit[4];
 #define RES_Alarms_PickDate_Preivew_NumericDay 0x0dad030e
 #define RES_Settings_DateTime_NumericDay 0x0dad0607
 #define RES_Settings_DateTime_Preivew_NumericDay 0x0dad061e
-#define RES_NowPlaying_StatusBar_Text_View 0x0dad020e
+#define RES_StatusBar_Title_Text 0x0dad020e
 #define RES_LockScreen_TumblerDigit0_View 0x0dad0688
 #define RES_LockScreen_TumblerDigit1_View 0x0dad0689
 #define RES_LockScreen_TumblerDigit2_View 0x0dad068a
@@ -6477,6 +6524,24 @@ extern const int32_t MediaArtworkShowcaseAlbumLimit[4];
 #define RES_DateTimePicker_Value3 0x0dad0266
 #define RES_CoverFlow_Backside_AlbumTitle_Text 0x0dad05e6
 #define RES_CoverFlow_Backside_AlbumArtist_Text 0x0dad05e7
+#define RES_CoverFlow_Screen 0x0dad05ec
+#define RES_CoverFlow_Screen_Default 0x0dad05ed
+#define RES_CoverFlow_Screen_DefaultNoTextNoStatusBar 0x0dad05f0
+#define RES_CoverFlow_Screen_DefaultNoAlbumInfo 0x0dad05f1
+#define RES_CoverFlow_Screen_Backside 0x0dad05f2
+#define RES_CoverFlow_Screen_BacksideForCapture 0x0dad05f3
+#define RES_CoverFlow_Template 0x0dad05dc
+#define RES_CoverFlow_GLESView 0x0dad05dd
+#define RES_CoverFlow_AlbumTitle_Text 0x0dad05de
+#define RES_CoverFlow_AlbumArtist_Text 0x0dad05df
+#define RES_CoverFlow_Template_Default 0x0dad05e0
+#define RES_CoverFlow_Template_Classic 0x0dad05e1
+#define RES_CoverFlow_Template_NoText 0x0dad05e2
+#define RES_CoverFlow_Backside_Template 0x0dad05e3
+#define RES_CoverFlow_Backside_Tracks_List 0x0dad05e9
+#define RES_CoverFlow_Backside_Template_Default 0x0dad05eb
+#define RES_NowPlaying_StatusBarWhite_Template 0x0dad05ee
+#define RES_NowPlaying_StatusBarWhite_Template_Default 0x0dad05ef
 #define RES_Notes_List_Screen_Alt 0x0dad09fa
 #define RES_Notes_List_Screen_Alt_Default 0x0dad09fb
 #define RES_Settings_Legal_Template 0x0dad0041
@@ -6486,6 +6551,7 @@ extern const int32_t MediaArtworkShowcaseAlbumLimit[4];
 #define RES_StatusBar_Title_Text 0x0dad020e
 #define RES_FullScreenImage_Template 0x0dad06b4
 #define RES_About_Top_Template 0x0dad0b24
+#define RES_About_Band_Image 0x0dad0ae0
 #define RES_About_Screen 0x0dad0b6c
 #define RES_About_Accessory_Screen 0x0dad0b70
 #define RES_Background_Template 0x0dad01d8
@@ -6573,6 +6639,20 @@ extern const int32_t MediaArtworkShowcaseAlbumLimit[4];
 #define RES_MusicMenu_Items 0x0000001b
 #define RES_MainMenus_Main_Screen 0x0dad076e
 #define RES_MainMenus_Main_Layout 0x0dad0798
+#define RES_MainMenus_Main_Screen_NikePlus 0x0dad079c
+#define RES_MainMenus_Main_Screen_Speakers 0x0dad07a1
+#define RES_MainMenus_Main_Screen_VoiceMemos 0x0dad07a4
+#define RES_MainMenus_Main_Screen_Shuffle 0x0dad07c1
+#define RES_MainMenus_Main_Screen_Backlight 0x0dad07c2
+#define RES_MainMenus_Main_Screen_Sleep 0x0dad07c3
+#define RES_VoiceMemoIcon_Template 0x0dad01f6
+#define RES_SpeakersIcon_Template 0x0dad07a2
+#define RES_PreviewArea_MainMenu_Shuffle_Template 0x0dad074a
+#define RES_PreviewArea_MainMenu_Backlight_Template 0x0dad074f
+#define RES_PreviewArea_MainMenu_Sleep_Template 0x0dad0754
+#define RES_NikePlus_Swoosh_Icon_Template 0x0dad079d
+#define RES_NikePlus_Apple_Icon_Template 0x0dad079f
+#define RES_NikePlusBackground_Template 0x0dad01f9
 #define RES_MainMenus_Music_Screen 0x0dad07c8
 #define RES_ContextMenu_Screen 0x0dad01c9
 #define RES_ContextMenu_Layout 0x0dad01ca

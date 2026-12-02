@@ -164,8 +164,7 @@ uint32_t rv_vformat(char *out, uint32_t capacity, const char *format, va_list ar
             text = va_arg(args, const char *);
             if (!text)
                 text = "(null)";
-            for (length = 0; text[length] && (precision < 0 || length < precision);
-                 length++)
+            for (length = 0; text[length] && (precision < 0 || length < precision); length++)
                 ;
             zero = 0;
             break;
@@ -245,8 +244,7 @@ uint32_t rv_format_int(char *out, uint32_t capacity, int value, const char *unit
     return (uint32_t)(w.at - out);
 }
 
-uint32_t rv_format_tenths(char *out, uint32_t capacity, int tenths, int plus,
-                          const char *unit)
+uint32_t rv_format_tenths(char *out, uint32_t capacity, int tenths, int plus, const char *unit)
 {
     if (!capacity)
         return 0;

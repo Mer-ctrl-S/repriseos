@@ -15,12 +15,38 @@ _Static_assert(sizeof(struct row) == sizeof(struct rv_row) &&
                    sizeof(struct pane) == sizeof(struct rv_pane) &&
                    offsetof(struct pane, plain) ==
                        offsetof(struct rv_pane, plain_icon) &&
+                   offsetof(struct pane, caption) ==
+                       offsetof(struct rv_pane, caption_setting) &&
                    sizeof(struct context_row) == sizeof(struct rv_context_row) &&
                    sizeof(struct menu_entry) == sizeof(struct rv_menu_entry) &&
+                   offsetof(struct menu_entry, preview) ==
+                       offsetof(struct rv_menu_entry, preview) &&
                    offsetof(struct menu_entry, host) ==
                        offsetof(struct rv_menu_entry, host) &&
                    sizeof(struct screen) == sizeof(struct rv_screen),
                "RVX UI ABI");
+_Static_assert(offsetof(struct screen, list.available) ==
+                   offsetof(struct rv_screen, list.available),
+               "RVX list screen ABI");
+_Static_assert(sizeof(struct background) == sizeof(struct rv_background) &&
+                   offsetof(struct screen, canvas.background) ==
+                       offsetof(struct rv_screen, canvas.background),
+               "RVX canvas screen ABI");
+_Static_assert(offsetof(struct screen, settled) == offsetof(struct rv_screen, settled),
+               "RVX screen callbacks ABI");
+_Static_assert(offsetof(struct screen, progress.cancel) ==
+                   offsetof(struct rv_screen, progress.cancel),
+               "RVX progress screen ABI");
+_Static_assert(sizeof(struct rvx_setting) == sizeof(struct rv_setting) &&
+                   offsetof(struct rvx_setting, captions) ==
+                       offsetof(struct rv_setting, captions) &&
+                   offsetof(struct rvx_setting, available) ==
+                       offsetof(struct rv_setting, available) &&
+                   offsetof(struct rvx_setting, label_text) ==
+                       offsetof(struct rv_setting, label_text) &&
+                   offsetof(struct rvx_setting, caption_text) ==
+                       offsetof(struct rv_setting, caption_text),
+               "RVX setting ABI");
 
 extern const u32 rvx_clear_bitmap[];
 
@@ -85,7 +111,7 @@ struct view_sources {
 struct layout_clone {
     uint32_t stock;
     uint32_t layout;     /* id of the clone */
-    uint32_t title_view; /* status bar view whose source becomes `title` */
+    uint32_t title_view; /* status bar view bound to `title` */
     uint32_t title;
     uint32_t items; /* ITEM table for the list binding, 0 to keep */
     uint32_t from,
@@ -125,17 +151,11 @@ static inline int core_lists_per_row_pane(const struct screen *d)
 #define CORE_LIST_PANE_TITLE(screen) ((screen) + 10)
 #define CORE_LIST_PANE_OTHER(screen) ((screen) + 11)
 
-/* 1 for a row pane shown without the box: a plain icon or no bitmap. */
+/* 1 for a pane shown without the box, a list row's or a hosted entry's: a
+ * plain icon or no bitmap. */
 static inline int core_lists_plain_pane(const struct pane *p)
 {
     return !p || p->plain || (!p->bitmap && !p->image);
-}
-
-/* 1 for a hosted entry shown without the box: the entry's plain icon or no
- * bitmap; its pane's plain flag is for a list's own rows. */
-static inline int core_lists_plain_entry(const struct menu_entry *e)
-{
-    return e->plain || !e->pane || (!e->pane->bitmap && !e->pane->image);
 }
 
 /* The stock Settings rows a list screen may take (RV_ROW_STOCK): one slot per
@@ -149,8 +169,11 @@ _Static_assert(RES_SettingsMenu_ResetSettings_Item - RES_SettingsMenu_About_Item
 #define CORE_LIST_STOCK_IDS 6
 
 #define CORE_CLONE_SCRATCH_BYTES 1536
-/* First row item id (list), paragraph source id (text), bar source id (slider)
- * or message source id (dialog). */
+/* The id offset of the layout a slider or canvas that reveals itself opens on,
+ * without the status bar; its instance list follows. */
+#define CORE_REVEAL_LAYOUT 10
+/* First row item id (list), paragraph source id (text), bar source id (slider),
+ * canvas view source id (canvas) or message source id (dialog). */
 #define CORE_SCREEN_ROWS(s) ((s)->id + 8)
 #define ROW_BYTES 0x98
 /* The Legal row, or with `value` Sound Check's: the ROW_BYTES rows of an
@@ -206,6 +229,9 @@ int core_clone_text(struct core_screen *s);
 int core_clone_slider(struct core_screen *s);
 int core_clone_canvas(struct core_screen *s);
 int core_clone_dialog(struct core_screen *s);
+/* The id offset of a progress screen's bar layout, built beside a detail. */
+#define CORE_PROGRESS_BAR_LAYOUT 11
+int core_clone_progress(struct core_screen *s);
 int core_clone_stock(struct core_screen *s);
 int core_clone_layout(const struct layout_clone *, uint32_t *, uint8_t *, uint32_t);
 
@@ -242,8 +268,20 @@ struct core_event {
 };
 
 int core_clone_find_event(const void *stream, const char *name, struct core_event *out);
-/* The layout a list screen declared by `d` opens on: its own, or the first
- * row's stock layout clone when a split list starts on a stock row. */
+/* 1 when declared row `i` of the list screen `s` declared by `d` shows: its
+ * table row's visibility, or before the list is built Apple's for a stock
+ * row. */
+int core_lists_row_shown(const struct core_screen *s, const struct screen *d,
+                         uint32_t i);
+/* How many declared rows of the list screen `s` declared by `d` are hidden. */
+uint32_t core_lists_hidden(const struct core_screen *s, const struct screen *d);
+/* Asks a list's `available` with `ctx` for each declared row that is not a
+ * stock row and shows or hides the row in the table; for a list with none,
+ * nothing. */
+void core_lists_ask_available(const struct core_screen *s, const struct screen *d,
+                              const struct context *ctx);
+/* The layout a list screen declared by `d` opens on: its own, the first shown
+ * row's stock layout clone, or the split layout of the first shown row's box. */
 uint32_t core_lists_initial_layout(const struct core_screen *s, const struct screen *d,
                                    int split);
 /* The split layout a hosted row whose pane is `plain` (no box) switches to:
@@ -273,18 +311,18 @@ const struct installed *rvx_guest_at(const struct core_screen *s,
                                      uint32_t *index);
 /* The guests shown in the list screen `s`. */
 uint32_t rvx_guest_count(const struct core_screen *s);
-/* The position of declared row `index` in `s`, past the guests before it and
- * short of the hidden stock rows. */
-uint32_t rvx_guest_position(const struct core_screen *s, const struct screen *d,
-                            uint32_t index);
 /* 1 when a guest of the list screen `s` needs the split layout whose pane
  * hides the box when the list's first shows it (`main_plain` 0), or shows it
  * when the first hides it. */
 int rvx_guest_other_needed(const struct core_screen *s, int main_plain);
+/* Whether the pane of guest `i` leaves out the box. */
+int rvx_guest_plain(const struct installed *i);
 /* Stock Settings rows moved into list screens (menus.c): whether Apple shows
- * row `item`, and how many of the stock rows of `d` it hides. */
+ * row `item`. */
 int rvx_stock_shown(uint32_t item);
-uint32_t rvx_stock_hidden(const struct screen *d);
+/* Sets the visibility byte of `row`, a row of an ITEM table whose id is
+ * `item`; with `notify`, the lists that show it rebuild. */
+void rvx_set_row(uint8_t *row, uint32_t item, uint8_t visible, int notify);
 /* A guest's pane fields as its host's split layout asks them: 0 the caption,
  * 1 the icon, 2 the box behind it, 3 the label. */
 int rvx_guest_pane_property(const struct installed *i, void *controller, uint32_t field,
@@ -336,5 +374,20 @@ const void *rvx_native_icon(const u32 *image, u32 bytes);
  * NULL for no such row (menus.c). */
 const struct menu_entry *rvx_menu_row(u32 item, Pkg **pkg);
 
-void core_clone_set_style(uint32_t layout, uint32_t template, int16_t style);
+/* Sets the instance showing `template` in layout clone `layout` to enter by
+ * `enter` and leave by `leave`, -1 for the template's style. The bank's SSin
+ * copy is changed in place: prepared layouts read it there. */
+void core_clone_set_style(uint32_t layout, uint32_t template, int16_t enter,
+                          int16_t leave);
+/* Sets up the full layout of slider or canvas `screen` that reveals itself,
+ * built on `template`, for its next push: over the Main, Music or Videos menu
+ * it has Cover Flow's kind and styles. Over any other screen it opens as
+ * RV_TRANSITION_SLIDE. */
+void core_clone_reveal(uint32_t screen, uint32_t template, int over_menu);
+/* 1 when layout `layout` shows a pane of the Main, Music or Videos menu
+ * without covers. */
+int core_templates_coverless(uint32_t layout);
 int16_t core_templates_enter_style(uint32_t template, uint32_t kind);
+/* Binds the hook that gives the menus without covers styles for a full screen
+ * and Cover Flow on the first prepared layout. */
+void core_templates_register(void);

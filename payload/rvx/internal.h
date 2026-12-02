@@ -14,6 +14,8 @@ struct rvx_hook {
     uint8_t mode, reserved;
 };
 
+struct context;
+
 struct rvx_setting {
     uint16_t key;
     uint8_t type, screen;
@@ -21,6 +23,10 @@ struct rvx_setting {
     const char *label;
     const char *const *labels;
     u32 label_count;
+    const char *const *captions;
+    int (*available)(const struct context *, u32);
+    const char *(*label_text)(const struct context *, u32);
+    const char *(*caption_text)(const struct context *, u32);
 };
 
 struct rvx_descriptor {
@@ -48,12 +54,11 @@ enum {
     RVX_RAW_MAX = 8,
     RVX_MODULES = 15,
     RVX_FIRMWARE_ID = 0x660eb6ff,
-    RVX_API_MAJOR = 1,
-    RVX_API = (RVX_API_MAJOR << 16) | 91,
-    /* rv_row and rv_menu_entry grew in 1.86 and rv_pane in 1.89: an image an
-     * older SDK packed lays its rows, entries and panes out with the wrong
-     * stride. */
-    RVX_API_LAYOUT = (RVX_API_MAJOR << 16) | 89
+    RVX_API_MAJOR = 2,
+    RVX_API = (RVX_API_MAJOR << 16) | 3,
+    /* 2.1 reads 14 colour roles from rv_ui_set_colors: an image an older SDK
+     * packed passes 11. */
+    RVX_API_LAYOUT = (RVX_API_MAJOR << 16) | 1
 };
 
 enum {
@@ -113,7 +118,7 @@ struct rvx_package {
     struct rvx_timer *timers;
     struct rvx_value *settings;
     void **preloaded;
-    u32 string_base, string_count;
+    u32 resource_base, resource_count;
     char id[33], path[];
 };
 
@@ -124,7 +129,10 @@ void rvx_bind_core(const struct rvx_hook *);
 int rvx_unbind(Pkg *, const struct rvx_hook *);
 void rvx_remove_hooks(Pkg *, const struct rvx_module *);
 u32 rvx_next(const void *, u32, u32, u32, u32, u32, u32);
-u32 rvx_next7(const void *, u32, u32, u32, u32, u32, u32, u32);
+/* Runs the handlers of named CALL site `id` (RV_SITE_*) from the first down to
+ * Apple's callee, as Apple's call there does. Only for a site over a BL with
+ * at most three register arguments; 0 for any other. The pushed word is 0. */
+u32 rvx_site_call(u32 id, u32 a, u32 b, u32 c);
 u32 cfw_rvx_lock(void);
 void cfw_rvx_unlock(u32);
 void cfw_rvx_sync(const void *, const void *);
@@ -160,52 +168,8 @@ int rvx_write_setting(Pkg *, uint16_t, uint8_t, const void *, u32);
 void cfw_rvx_flush(void);
 void rvx_stop_timers(Pkg *, const struct rvx_module *);
 
-extern const struct rvx_api {
-    u32 size, version;
-    int (*bind)(Pkg *, const struct rvx_hook *),
-        (*unbind)(Pkg *, const struct rvx_hook *);
-    u32 (*next)(const void *, u32, u32, u32, u32, u32, u32);
-    int32_t (*get)(Pkg *, uint16_t);
-    int (*set)(Pkg *, uint16_t, int32_t);
-    u32 (*read)(Pkg *, uint16_t, void *, u32);
-    int (*write)(Pkg *, uint16_t, uint8_t, const void *, u32);
-    void (*flush)(void);
-    void *(*alloc)(Pkg *, u32);
-    void (*free)(Pkg *, void *);
-    int (*load)(Pkg *, u32);
-    void (*unload)(Pkg *, u32);
-    void (*log)(Pkg *, const char *);
-    int (*push)(Pkg *, const char *, void *);
-    void (*pop)(Pkg *), (*refresh)(Pkg *, const char *), (*invalidate)(Pkg *);
-    const void *(*debug)(void);
-    void *(*asset_load)(Pkg *, const char *, u32 *);
-    int (*asset_read)(Pkg *, const char *, u32, void *, u32, u32 *);
-    u32 (*number)(char *, u32, u32), (*size_text)(char *, u32, u32);
-    struct rvx_timer *(*timer_start)(Pkg *, u32, int, void (*)(void *), void *);
-    void (*timer_stop)(Pkg *, struct rvx_timer *);
-    void (*rect)(Pkg *, const void *), (*pane)(Pkg *);
-    int (*open)(Pkg *, const char *, int, File **),
-        (*file_read)(Pkg *, File *, void *, u32, u32 *),
-        (*file_write)(Pkg *, File *, const void *, u32), (*seek)(Pkg *, File *, u32);
-    void (*close)(Pkg *, File *);
-    int (*remove)(Pkg *, const char *), (*list)(Pkg *, const char *, ListFn, void *);
-    u32 (*lock)(void);
-    void (*unlock)(u32);
-    void (*select)(Pkg *, const char *, u32);
-    u32 (*string)(Pkg *, const char *);
-    int (*content_open)(Pkg *, const char *, File **),
-        (*content_list)(Pkg *, const char *, ListFn, void *),
-        (*asset_open)(Pkg *, const char *, File **), (*colors)(Pkg *, const u32 *);
-    void (*redraw)(Pkg *);
-    u32 (*next7)(const void *, u32, u32, u32, u32, u32, u32, u32);
-    const void *(*service)(Pkg *, u32);
-    int (*provider)(Pkg *, const void *), (*firmware)(Pkg *, File **);
-    const void *(*extension_service)(const char *);
-    u32 (*stock_view)(u32);
-} cfw_rvx_api;
 
-_Static_assert(sizeof(struct rvx_api) == 50 * 4 &&
-                   sizeof(struct rvx_descriptor) == 48 &&
+_Static_assert(sizeof(struct rvx_descriptor) == 48 &&
                    sizeof(struct rvx_manifest) == 56 && sizeof(struct entry) == 20,
                "RVX ABI");
 int rvx_load_module(Pkg *, u32);
@@ -222,11 +186,20 @@ struct screen;
 int rvx_stock_rows_valid(const Pkg *, const struct screen *, u32, int main_module);
 void rvx_release_screen(Pkg *p, u32 index);
 void *rvx_bitmap_load(Pkg *, const char *, u32 *);
+/* 1 for a BMap whose bounds, rows and palette fit its payload. */
+int rvx_bmap_whole(const void *);
 uint32_t rvx_stock_view(uint32_t view);
 
-int rvx_preload_assets(Pkg *);
+void rvx_preload_assets(Pkg *);
 
 void rvx_forget_provider(Pkg *, const void *, u32);
 void rvx_forget_colors(Pkg *, const void *, u32);
+/* The music reload behind the runtime's loading screen, and its dialog
+ * (reload.c). */
+int rvx_library_reload(Pkg *);
+int rvx_library_reload_offer(Pkg *, const char *, const char *, void (*)(void *), void *);
+void rvx_forget_reload(Pkg *, const void *, u32);
+void rvx_reload_register(void);
 int rvx_decode(const uint8_t *, u32, uint8_t *, u32);
 void rvx_setting_updated(Pkg *, uint16_t);
+void rvx_menus_settings_reset(void);

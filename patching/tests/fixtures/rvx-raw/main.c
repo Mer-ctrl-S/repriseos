@@ -2,11 +2,9 @@
 #include "rv_api.h"
 #include "rv_ui.h"
 
-static const struct rv_api *api;
-
 static uint32_t offset(uint32_t zone, const void *next)
 {
-    return api->hook_next(next, zone, 0, 0, 0, 0, 0) + 1;
+    return rv_hook_next(next, zone, 0, 0, 0, 0, 0) + 1;
 }
 
 static uint32_t thumb(uint32_t image, uint32_t format, uint32_t load, uint32_t index,
@@ -14,7 +12,7 @@ static uint32_t thumb(uint32_t image, uint32_t format, uint32_t load, uint32_t i
 {
     if (image == 0x525658)
         return format + 2 * load + 3 * index;
-    return api->hook_next(next, image, format, load, index, 0, 0);
+    return rv_hook_next(next, image, format, load, index, 0, 0);
 }
 
 static struct rv_hook hooks[] = {
@@ -25,12 +23,10 @@ static struct rv_hook hooks[] = {
 static const struct rv_descriptor descriptor = {.size = sizeof descriptor,
                                                 RV_HOOKS(hooks)};
 
-const struct rv_descriptor *rv_module_entry(const struct rv_api *core,
-                                            rv_extension_handle self)
+const struct rv_descriptor *rv_module_entry(rv_extension_handle self)
 {
-    if (!self || !RV_HAS(core, hook_next))
+    if (!self)
         return 0;
-    api = core;
-    hooks[2].word = 0x6000 | (core->version & 0xff);
+    hooks[2].word = 0x6000 | RV_API_MINOR;
     return &descriptor;
 }

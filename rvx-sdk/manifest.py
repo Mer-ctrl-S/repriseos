@@ -11,7 +11,7 @@ manifest.toml:
     version = "0.1.0"
     author = "Who"
     license = "GPL-3.0-only"     # GPL-3.0 compatible
-    api = "1.80"                 # the oldest core API major.minor the extension runs on
+    api = "2.1"                  # the oldest core API major.minor the extension runs on
     stability = "beta"           # optional: alpha, beta or stable, the author's word
     category = "effects"         # where Settings > Extensions lists it: effects, media,
                                  # system, other, or library: one module, no sites or
@@ -21,7 +21,7 @@ manifest.toml:
     content = "Themes"           # optional: a folder under /Reprise/ the extension reads, or a
                                  # list of them; [A-Z][a-z0-9]{1,15}. One owner per folder: a
                                  # second enabled extension naming it does not load
-    exports = ["rv_dsp_biquad"]  # the functions a library offers, by C name; rvx-pack reads
+    exports = ["dsp_biquad"]     # the functions a library offers, by C name; rvx-pack reads
                                  # them from here, they are not compiled into the manifest
 
     [libraries]                  # optional: the library extensions whose functions the
@@ -60,25 +60,27 @@ manifest.toml:
     [[asset]]
     name = "song"
     file = "song.mp3"
-    compress = false             # data only; keeps it raw so asset_read can seek
+    compress = false             # data only; keeps it raw so rv_asset_read can seek
 
 Raw sites are for code no core site covers yet; first-party extensions use core
 sites only.
 
     python3 manifest.py imports LIB/manifest.toml ...
     python3 manifest.py exports manifest.toml
-    python3 manifest.py optional LIB/manifest.toml ...
+    python3 manifest.py optional manifest.toml CORE/core.toml LIB/manifest.toml ...
     python3 manifest.py makefile manifest.toml
 
 print linker scripts: `imports` defines every export of the named libraries as
 0, so a module that calls them links, and rvx-pack turns the words that name
 them into imports the core fills in at load time; `exports` keeps a library's
 own exports through --gc-sections (nothing for any other extension).
-`optional` prints the header an extension listing the named libraries as
-optional compiles with: every export weak, so that a test against NULL
-survives the compiler, and a bare call to one a compile error, so that every
-call goes through RV_OPTIONAL or a test. `makefile` prints the id, modules,
-libraries and asset files as the Make variables rv.mk reads.
+`optional` takes the extension's manifest, then the core's core.toml and the
+manifests of the libraries it lists as optional. It prints the header the
+extension compiles with. That header covers every export of the optional
+libraries and every core export newer than the manifest's api. Each is weak:
+a test against NULL survives the compiler. A bare call to one is a compile
+error. Every call goes through RV_OPTIONAL or a test. `makefile` prints the
+id, modules, libraries and asset files as the Make variables rv.mk reads.
 
 Ships in the SDK tarball with bitmap.py beside it and depends on nothing else.
 """
@@ -110,11 +112,18 @@ TRIGGERS = {"always": 0, "screen": 1, "manual": 2}
 TEXT_FIELDS = ("id", "name", "description", "version", "author", "license")
 ID_PATTERN = re.compile(r"[a-z][a-z0-9_-]{0,31}")
 # The core's own id, which owns its bitmap assets and names the library the
-# core provides; no extension may take it.
+# core answers itself; no extension may take it.
 CORE_ID = "reprise"
-# Libraries the core provides itself: listed as optional.
-CORE_LIBRARIES = {CORE_ID}
-RESERVED_IDS = {CORE_ID}
+# The library every module imports the core's services from (rvx-sdk/core.toml):
+# rv.mk hands it to every build, so a manifest never lists it.
+CORE_LIBRARY_ID = "core"
+# `rv` and ids starting with rv- or rv_ would give a library the core's rv_
+# export prefix.
+RESERVED_IDS = {CORE_ID, CORE_LIBRARY_ID, "rv"}
+# Libraries the core answers itself, declared in the SDK as <id>.toml. A
+# manifest lists them as optional. The extension then also runs on a core
+# without them. This core answers its own id.
+CORE_LIBRARIES = frozenset({CORE_ID})
 MODULE_PATTERN = re.compile(r"[a-z0-9_-]+")
 ASSET_PATTERN = re.compile(r"[a-z0-9_-]{1,31}")
 ASSET_KEYS = {"name", "file", "preload", "compress", "pane"}
@@ -127,10 +136,10 @@ CONTENT_RESERVED = {"Extensions", "Data", "Settings", "Firmware", "Crashes"}
 MAX_CONTENT = 4
 MAX_LIBRARIES = 4
 LIBRARIES_KEYS = {"required", "optional"}
-# The first API minor whose core leaves an optional library's imports NULL.
-OPTIONAL_API = 1 << 16 | 84
-# rv_pane changed layout: images built below it do not load
-LAYOUT_API = 1 << 16 | 89
+# RVX_API_LAYOUT in payload/rvx/internal.h: the minor that last changed a struct
+# an extension fills in, and the oldest api a manifest packed with this SDK
+# names.
+OLDEST_API = 2 << 16 | 1
 EXPORT_PATTERN = re.compile(r"[A-Za-z_][A-Za-z0-9_]*")
 LICENSES = {
     "GPL-3.0-only",
@@ -240,7 +249,11 @@ def compile_manifest(document):
         raise ValueError("note is a string")
     if "api" not in document:
         raise ValueError("missing api")
-    if not ID_PATTERN.fullmatch(document["id"]) or document["id"] in RESERVED_IDS:
+    if (
+        not ID_PATTERN.fullmatch(document["id"])
+        or document["id"] in RESERVED_IDS
+        or document["id"].startswith(("rv-", "rv_"))
+    ):
         raise ValueError(f"bad id {document['id']!r}")
     if document["license"] not in LICENSES:
         raise ValueError(f"license {document['license']!r} is not GPL-3.0 compatible")
@@ -378,8 +391,10 @@ def libraries(document):
     if len(listed) > MAX_LIBRARIES or len(set(listed)) != len(listed):
         raise ValueError(f"libraries lists at most {MAX_LIBRARIES} distinct ids")
     for identifier in listed:
-        if not ID_PATTERN.fullmatch(identifier) or (
-            identifier in RESERVED_IDS - CORE_LIBRARIES
+        if (
+            not ID_PATTERN.fullmatch(identifier)
+            or identifier in RESERVED_IDS - CORE_LIBRARIES
+            or identifier.startswith(("rv-", "rv_"))
         ):
             raise ValueError(f"bad library id {identifier!r}")
         if identifier == document.get("id"):
@@ -387,12 +402,8 @@ def libraries(document):
     for identifier in lists[0]:
         if identifier in CORE_LIBRARIES:
             raise ValueError(
-                f"{identifier} is provided by the core; list it under optional"
+                f"the core answers {identifier} itself; list it under optional"
             )
-    if lists[1] and api_word(document.get("api")) < OPTIONAL_API:
-        raise ValueError(
-            f"optional libraries need api {OPTIONAL_API >> 16}.{OPTIONAL_API & 0xFFFF}"
-        )
     return lists[0], lists[1]
 
 
@@ -411,16 +422,31 @@ def is_library(document):
 
 def exports(document):
     """The functions a library exports, checked: C names with distinct hashes.
-    Empty, and required to be absent, for any other extension."""
-    names = document.get("exports", [])
+    Empty, and required to be absent, for any other extension. The core's own
+    list (sdk/core.toml) holds tables, {name, since}, every name with the rv_
+    prefix; any other library's holds names, each starting with the library's
+    id (`-` as `_`) and an underscore."""
+    entries = document.get("exports", [])
     if not is_library(document):
         if "exports" in document:
             raise ValueError("only a library has exports")
         return []
-    if not isinstance(names, list) or not all(isinstance(n, str) for n in names):
-        raise ValueError("exports is a list of function names")
-    if not names:
+    core = document.get("id") == CORE_LIBRARY_ID
+    if not isinstance(entries, list) or not entries:
         raise ValueError("a library exports at least one function")
+    names = []
+    for entry in entries:
+        if core and isinstance(entry, dict) and set(entry) == {"name", "since"}:
+            api_word(entry["since"])
+            entry = entry["name"]
+        elif core or not isinstance(entry, str):
+            raise ValueError(
+                "exports is a list of function names"
+                + (", {name, since} each for the core" if core else "")
+            )
+        names.append(entry)
+    if not all(isinstance(n, str) for n in names):
+        raise ValueError("exports is a list of function names")
     if len(set(names)) != len(names):
         raise ValueError("repeated export")
     if len({fnv1a(n) for n in names}) != len(names):
@@ -428,7 +454,21 @@ def exports(document):
     for name in names:
         if not EXPORT_PATTERN.fullmatch(name):
             raise ValueError(f"bad export name {name!r}")
+        prefix = "rv_" if core else str(document.get("id")).replace("-", "_") + "_"
+        if not name.startswith(prefix):
+            raise ValueError(
+                f"{name}: an export of {document.get('id')} starts with {prefix}"
+            )
     return names
+
+
+def export_since(document):
+    """The API word each export of the core appeared in; empty for any other
+    library, whose exports come with the library."""
+    exports(document)
+    if document.get("id") != CORE_LIBRARY_ID:
+        return {}
+    return {e["name"]: api_word(e["since"]) for e in document["exports"]}
 
 
 def imports_script(documents):
@@ -442,22 +482,36 @@ def imports_script(documents):
     return "".join(line + "\n" for line in lines)
 
 
-def optional_header(documents):
-    """The header for the exports of optional libraries: each weak, so the
-    compiler keeps a test against NULL, and a function-like macro of the same
-    name that fails a bare call. `if (name)`, `(name)(...)` and RV_OPTIONAL do
-    not expand it; the library header declares each export as
-    `type (name)(...)` for the same reason."""
+def optional_header(user, documents):
+    """The header for the exports a build of `user` may find missing: every
+    export of an optional library, and every core export newer than the
+    manifest's api. Each is weak: the compiler keeps a test against NULL.
+    A function-like macro of the same name fails a bare call. `if (name)`,
+    `(name)(...)` and RV_OPTIONAL do not expand it; the library header declares
+    each export as `type (name)(...)` for the same reason."""
+    api = api_word(user.get("api"))
     lines = []
     for document in documents:
         if not is_library(document):
             raise ValueError(f"{document.get('id')} is not a library")
+        since = export_since(document)
         for name in exports(document):
+            if name in since and since[name] <= api:
+                continue
+            if name in since:
+                reason = (
+                    f"{name} is from API {since[name] >> 16}.{since[name] & 0xFFFF} and "
+                    f"the manifest asks for {user.get('api')}: raise api, call it with "
+                    f"RV_OPTIONAL, or as ({name})(...) after a test"
+                )
+            else:
+                reason = (
+                    f"{name} is from the optional library {document['id']}: call it "
+                    f"with RV_OPTIONAL, or as ({name})(...) after a test"
+                )
             lines += [
                 f"#pragma weak {name}",
-                f"#define {name}(...) __extension__({{ _Static_assert(0, "
-                f'"{name} is from the optional library {document["id"]}: call it '
-                f'with RV_OPTIONAL, or as ({name})(...) after a test"); 0; }})',
+                f'#define {name}(...) __extension__({{ _Static_assert(0, "{reason}"); 0; }})',
             ]
     return "".join(line + "\n" for line in lines)
 
@@ -557,17 +611,21 @@ def main():
     )
     exports_.add_argument("manifest", type=Path, metavar="manifest.toml")
     optional = commands.add_parser(
-        "optional", help="print the header for the exports of optional libraries"
+        "optional",
+        help="print the header for the exports a build may find missing: the "
+        "extension's manifest, then the core's and the optional libraries'",
     )
     optional.add_argument("manifests", type=Path, nargs="+", metavar="manifest.toml")
     make = commands.add_parser("makefile", help="print the Make variables rv.mk reads")
     make.add_argument("manifest", type=Path, metavar="manifest.toml")
     args = parser.parse_args()
     try:
-        if args.command in ("imports", "optional"):
+        if args.command == "imports":
             documents = [tomllib.loads(path.read_text()) for path in args.manifests]
-            script = imports_script if args.command == "imports" else optional_header
-            sys.stdout.write(script(documents))
+            sys.stdout.write(imports_script(documents))
+        elif args.command == "optional":
+            documents = [tomllib.loads(path.read_text()) for path in args.manifests]
+            sys.stdout.write(optional_header(documents[0], documents[1:]))
         elif args.command == "exports":
             sys.stdout.write(exports_script(tomllib.loads(args.manifest.read_text())))
         else:

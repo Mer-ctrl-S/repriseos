@@ -1,0 +1,97 @@
+# The core as the library every module imports from. rv.mk hands this file to
+# rvx-pack with every build, so a call to a core service becomes an import the
+# loader fills in by name; the firmware build turns the list into the hash table
+# the loader answers from (patching/rvx_exports.py). `since` is the API that added
+# the export; rv.mk declares an export newer than the manifest's api weak, so a
+# bare call fails to compile and RV_OPTIONAL or a NULL test guards it.
+id = "core"
+name = "RepriseOS"
+category = "library"
+api = "2.0"
+exports = [
+    # Hooks
+    { name = "rv_hook_bind", since = "2.0" },
+    { name = "rv_hook_unbind", since = "2.0" },
+    { name = "rv_hook_next", since = "2.0" },
+    # Settings
+    { name = "rv_setting_get_int", since = "2.0" },
+    { name = "rv_setting_set_int", since = "2.0" },
+    { name = "rv_setting_read", since = "2.0" },
+    { name = "rv_setting_write", since = "2.0" },
+    { name = "rv_setting_flush", since = "2.0" },
+    # Memory and interrupts
+    { name = "rv_alloc", since = "2.0" },
+    { name = "rv_free", since = "2.0" },
+    { name = "rv_irq_save", since = "2.0" },
+    { name = "rv_irq_restore", since = "2.0" },
+    # Modules and services
+    { name = "rv_module_load", since = "2.0" },
+    { name = "rv_module_unload", since = "2.0" },
+    { name = "rv_module_service", since = "2.0" },
+    { name = "rv_extension_service", since = "2.0" },
+    # Timers
+    { name = "rv_timer_start", since = "2.0" },
+    { name = "rv_timer_stop", since = "2.0" },
+    # Screens
+    { name = "rv_ui_push", since = "2.0" },
+    { name = "rv_ui_pop", since = "2.0" },
+    { name = "rv_ui_refresh", since = "2.0" },
+    { name = "rv_ui_select", since = "2.0" },
+    { name = "rv_ui_invalidate", since = "2.0" },
+    { name = "rv_ui_redraw", since = "2.0" },
+    { name = "rv_ui_redraw_count", since = "2.0" },
+    { name = "rv_ui_set_colors", since = "2.0" },
+    { name = "rv_ui_stock_view", since = "2.0" },
+    # Resource ids
+    { name = "rv_resource_string", since = "2.0" },
+    { name = "rv_resource_bmap", since = "2.0" },
+    { name = "rv_resource_bmap_update", since = "2.0" },
+    # Assets
+    { name = "rv_asset_load", since = "2.0" },
+    { name = "rv_asset_read", since = "2.0" },
+    { name = "rv_asset_open", since = "2.0" },
+    { name = "rv_asset_set_provider", since = "2.0" },
+    # Files
+    { name = "rv_file_open", since = "2.0" },
+    { name = "rv_file_read", since = "2.0" },
+    { name = "rv_file_write", since = "2.0" },
+    { name = "rv_file_seek", since = "2.0" },
+    { name = "rv_file_close", since = "2.0" },
+    { name = "rv_file_delete", since = "2.0" },
+    { name = "rv_folder_list", since = "2.0" },
+    { name = "rv_content_open", since = "2.0" },
+    { name = "rv_content_list", since = "2.0" },
+    { name = "rv_firmware_open", since = "2.0" },
+    # Text
+    { name = "rv_format_number", since = "2.0" },
+    { name = "rv_format_size", since = "2.0" },
+    # Media
+    { name = "rv_media_library_reload", since = "2.0" },
+    { name = "rv_media_library_reload_offer", since = "2.0" },
+    # Debugging
+    { name = "rv_log", since = "2.0" },
+    { name = "rv_debug_info", since = "2.0" },
+    { name = "rv_debug_set_enabled", since = "2.0" },
+    { name = "rv_debug_site_argc", since = "2.0" },
+    { name = "rv_debug_trace_slot", since = "2.0" },
+    # Canvas drawing, inside a draw callback
+    { name = "rv_gfx_color", since = "2.0" },
+    { name = "rv_gfx_mix", since = "2.0" },
+    { name = "rv_gfx_stock_text", since = "2.0" },
+    { name = "rv_gfx_stock_tint", since = "2.0" },
+    { name = "rv_gfx_fill", since = "2.0" },
+    { name = "rv_gfx_bar", since = "2.0" },
+    { name = "rv_gfx_text", since = "2.0" },
+    { name = "rv_gfx_text_in", since = "2.0" },
+    { name = "rv_gfx_measure", since = "2.0" },
+    { name = "rv_gfx_line_height", since = "2.0" },
+    { name = "rv_gfx_paragraph", since = "2.0" },
+    { name = "rv_gfx_bitmap", since = "2.0" },
+    { name = "rv_gfx_bmap", since = "2.0" },
+    { name = "rv_gfx_bmap_rows", since = "2.0" },
+    { name = "rv_gfx_bmap_rows_blend", since = "2.0" },
+    { name = "rv_gfx_bmap_tile", since = "2.0" },
+    { name = "rv_gfx_row", since = "2.0" },
+    { name = "rv_gfx_about_top", since = "2.0" },
+    { name = "rv_gfx_clip", since = "2.0" },
+]

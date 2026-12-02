@@ -5,7 +5,7 @@
  * values from the task that chose them to the pump task that plays them, and
  * the fade from the state that played to the one that takes over. The
  * look-ahead limiter and the fade behind it are in the dsp library extension
- * (rv_dsp.h).
+ * (dsp.h).
  *
  * The handoff and the crossfade are adapted from RepriseOS payload/eq_audio.c
  * (dbc0e6f, 93f6a45) by lgreitis. */
@@ -36,9 +36,8 @@ enum rv_audio_stage {
  * RV_SITE_AudioOutputQueue_Get_call receives as its third argument: 1 when
  * `frames` is not 0 and it is 16-bit stereo at a rate from `min_rate` to
  * `max_rate`, with *rate that rate. */
-static inline int rv_audio_stereo16(const void *context, uint32_t frames,
-                                    uint32_t min_rate, uint32_t max_rate,
-                                    uint32_t *rate)
+static inline int rv_audio_stereo16(const void *context, uint32_t frames, uint32_t min_rate,
+                                    uint32_t max_rate, uint32_t *rate)
 {
     if (!frames)
         return 0;
@@ -68,14 +67,13 @@ struct rv_handoff {
     uint32_t taken;
 };
 
-static inline void rv_handoff_publish(const struct rv_api *api,
-                                      struct rv_handoff *handoff, void *next,
-                                      const void *set, uint32_t bytes)
+static inline void rv_handoff_publish(struct rv_handoff *handoff, void *next, const void *set,
+                                      uint32_t bytes)
 {
-    uint32_t state = api->irq_save();
+    uint32_t state = rv_irq_save();
     memcpy(next, set, bytes);
     handoff->generation++;
-    api->irq_restore(state);
+    rv_irq_restore(state);
 }
 
 static inline int rv_handoff_pending(const struct rv_handoff *handoff)
@@ -83,8 +81,8 @@ static inline int rv_handoff_pending(const struct rv_handoff *handoff)
     return handoff->taken != handoff->generation;
 }
 
-static inline void rv_handoff_take(struct rv_handoff *handoff, void *playing,
-                                   const void *next, uint32_t bytes)
+static inline void rv_handoff_take(struct rv_handoff *handoff, void *playing, const void *next,
+                                   uint32_t bytes)
 {
     uint32_t seen;
     do {
@@ -100,15 +98,11 @@ static inline void rv_handoff_take(struct rv_handoff *handoff, void *playing,
  * RV_FADE_CHUNK_FRAMES. `lead` frames before the fade play the old state alone
  * while both run, for a new state that must fill (a delay line) before it is
  * heard. A new fade restarts from what plays; `remaining = 0` cancels one. */
-enum {
-    RV_FADE_SHIFT = 7,
-    RV_FADE_FRAMES = 1 << RV_FADE_SHIFT,
-    RV_FADE_CHUNK_FRAMES = 32
-};
+enum { RV_FADE_SHIFT = 7, RV_FADE_FRAMES = 1 << RV_FADE_SHIFT, RV_FADE_CHUNK_FRAMES = 32 };
 
 struct rv_fade {
     uint32_t remaining; /* lead frames at weight 0, then RV_FADE_FRAMES of blend */
-    uint32_t switching; /* rv_fade_run_limited: one state passes the audio through */
+    uint32_t switching; /* dsp_fade_run_limited: one state passes the audio through */
 };
 
 /* Runs `state` on `frames` interleaved stereo S16 frames in place. */
@@ -158,35 +152,31 @@ static inline int rv_fade_switching(const struct rv_fade *fade)
 }
 
 /* What an effect keeps beside its two states: the handoff of the next set, the
- * fade between the states and the rate that plays. `api` is the core's table,
- * for the handoff's interrupt masking: `{.api = core}`. */
+ * fade between the states and the rate that plays. */
 struct rv_effect {
     struct rv_handoff handoff;
     struct rv_fade fade;
     uint32_t rate;
-    const struct rv_api *api;
 };
 
-static inline void rv_effect_publish(struct rv_effect *effect, void *next,
-                                     const void *set, uint32_t bytes)
+static inline void rv_effect_publish(struct rv_effect *effect, void *next, const void *set,
+                                     uint32_t bytes)
 {
-    rv_handoff_publish(effect->api, &effect->handoff, next, set, bytes);
+    rv_handoff_publish(&effect->handoff, next, set, bytes);
 }
 
 /* 1 when the pump task takes a set before the next buffer: one is pending and
  * no on/off fade lasts, or the rate changed. */
 static inline int rv_effect_pending(const struct rv_effect *effect, uint32_t rate)
 {
-    return (rv_handoff_pending(&effect->handoff) &&
-            !rv_fade_switching(&effect->fade)) ||
+    return (rv_handoff_pending(&effect->handoff) && !rv_fade_switching(&effect->fade)) ||
            rate != effect->rate;
 }
 
 /* After a take at `rate`: at the rate that played, the fade from the old state
  * starts with `lead` frames of it alone; a new rate comes with a track, so it
  * ends a fade instead. */
-static inline void rv_effect_taken(struct rv_effect *effect, uint32_t rate,
-                                   uint32_t lead)
+static inline void rv_effect_taken(struct rv_effect *effect, uint32_t rate, uint32_t lead)
 {
     if (rate == effect->rate)
         rv_fade_start(&effect->fade, lead);
