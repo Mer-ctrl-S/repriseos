@@ -30,7 +30,7 @@ subprocess.run(
         "-I" + str(ROOT / "src"),
         str(ROOT / "tests/port_test.c"),
         *[str(ROOT / "src" / p) for p in ("nes_app.c", "rom.c", "mappers.c")],
-        *[str(SDK / "runtime" / p) for p in ("draw.c", "ui.c", "wheel.c")],
+        *[str(SDK / "runtime" / p) for p in ("draw.c", "math.c", "ui.c", "wheel.c")],
         *[
             str(ROOT / "vendor/infones/src" / p)
             for p in ("InfoNES.cpp", "InfoNES_pAPU.cpp", "K6502.cpp")
