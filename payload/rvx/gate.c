@@ -1,5 +1,6 @@
 /* SPDX-License-Identifier: GPL-3.0-only */
 #include "host.h"
+#include "native/bindings.h"
 #include "native/layout.h"
 #include "osos.h"
 #include "patch.h"
@@ -10,6 +11,7 @@ static const struct rvx_host *host;
 
 uint32_t rvx_insert_slot;
 void *rvx_chains[RVX_HOOK_SLOTS];
+uint32_t cfw_rvx_running;
 
 static int read_and_hash(void *f, void *dest, uint32_t n, uint32_t *hash)
 {
@@ -75,6 +77,10 @@ void cfw_rvx_boot(void)
     if (started)
         return;
     started = 1;
+    /* The wheel interrupt keeps the pressed buttons in WheelState; Previous
+     * held at start boots without extensions. */
+    if (*(volatile uint32_t *)OSOS_WHEEL_STATE_BUTTONS & OSOS_WHEEL_BUTTON_PREVIOUS)
+        return;
     struct osos_path path;
     osos_path_init(&path, "/Reprise/Firmware/reprise.bin");
     void *file;
@@ -163,6 +169,11 @@ uint32_t cfw_rvx_visible_locate(unsigned menu, uint32_t position, uint32_t *anch
 uint32_t cfw_rvx_stock_view(uint32_t view)
 {
     return host ? host->stock_view(view) : view;
+}
+
+int cfw_rvx_crash_owner(const struct panic_frame *frame, struct cfw_crash_owner *out)
+{
+    return host && host->crash_owner(frame, out);
 }
 
 uint32_t rvx_dispatch(uint32_t *registers, unsigned slot)

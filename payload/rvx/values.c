@@ -106,8 +106,11 @@ int rvx_write_setting(Pkg *p, uint16_t key, uint8_t type, const void *data, u32 
     /* Screens and menus show the new value before the extension hears of it. */
     rvx_setting_updated(p, key);
     const struct rvx_descriptor *d = p->modules[0].desc;
-    if (d && d->changed)
+    if (d && d->changed) {
+        u32 outer = rvx_enter(p);
         d->changed(key);
+        rvx_leave(outer);
+    }
     return OK;
 }
 
@@ -206,7 +209,10 @@ void cfw_rvx_reset(void)
     rvx_menus_settings_reset();
     for (Pkg *p = rvx_packages; p; p = p->next) {
         const struct rvx_descriptor *d = p->state == 2 ? p->modules[0].desc : NULL;
-        if (d && d->changed)
+        if (d && d->changed) {
+            u32 outer = rvx_enter(p);
             d->changed(0xffff);
+            rvx_leave(outer);
+        }
     }
 }

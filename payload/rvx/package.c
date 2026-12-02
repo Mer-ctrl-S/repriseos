@@ -160,6 +160,8 @@ static int inspect(Pkg *p, void *f)
     }
     if (hash != h.hash || osos_file_seek(f, sizeof h, 0))
         return RVX_FAIL_UNREADABLE;
+    p->bytes = bytes;
+    p->hash = hash;
     struct rvx_manifest *m = p->manifest = osos_import_alloc(metadata);
     if (!m)
         return RVX_FAIL_NO_MEMORY;
@@ -197,6 +199,7 @@ static int inspect(Pkg *p, void *f)
         }
         p->id[i] = c;
     }
+    p->owner = rvx_hash(p->id);
     for (unsigned i = 0; i < m->sites; i++) {
         const struct rvx_site *raw = p->sites + i;
         if (!strings_valid(p, raw->name, 1) || (raw->address & 3) || raw->argc > 4 ||
@@ -503,7 +506,9 @@ static int link_module(Pkg *p, u32 index, const struct module_header *h, File *f
             return 0;
     cfw_rvx_sync(m->image, m->image + code);
     typedef const struct rvx_descriptor *(*entry_fn)(Pkg *);
+    u32 outer = rvx_enter(p);
     const struct rvx_descriptor *d = ((entry_fn)(m->image + h->entry))(p);
+    rvx_leave(outer);
     p->failure = RVX_RUNNING; /* what the entry tried and carried on without */
     if (!d)
         return index != 0 || p->manifest->category == 5;
@@ -536,8 +541,11 @@ static void release(Pkg *p, struct rvx_module *m)
     if (!m->image)
         return;
     m->loading = 1;
-    if (m->desc && m->desc->unload)
+    if (m->desc && m->desc->unload) {
+        u32 outer = rvx_enter(p);
         m->desc->unload();
+        rvx_leave(outer);
+    }
     rvx_stop_timers(p, m);
     rvx_remove_hooks(p, m);
     rvx_forget_colors(p, m->image, m->size);
@@ -656,8 +664,11 @@ static int start(Pkg *p)
         if (!p->records[i].preload && rvx_load_module(p, i) != OK)
             goto failed;
     p->state = 2;
-    if (p->modules[0].desc && p->modules[0].desc->changed)
+    if (p->modules[0].desc && p->modules[0].desc->changed) {
+        u32 outer = rvx_enter(p);
         p->modules[0].desc->changed(0xffff);
+        rvx_leave(outer);
+    }
     return 1;
 failed:
     if (p->failure == RVX_RUNNING)
@@ -721,6 +732,7 @@ void cfw_rvx_boot(void)
         *rejected = p;
         rejected = &p->next;
     }
+    rvx_quarantine();
     for (Pkg *p = rvx_packages; p; p = p->next)
         start(p);
     rvx_install_menus();

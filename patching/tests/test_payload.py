@@ -24,6 +24,7 @@ class PayloadTests(unittest.TestCase):
                 "memory",
                 "recovery",
                 "panic_backlight",
+                "rvx_crash",
             ):
                 with self.subTest(fixture=name):
                     executable = directory / name
