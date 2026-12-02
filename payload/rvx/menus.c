@@ -332,6 +332,7 @@ void rvx_theme_changed(void)
         rvx_native_refresh(f);
     }
     core_panes_refresh(NULL, 0);
+    rvx_indicators_refresh(NULL);
     osos_ui_invalidate();
 }
 

@@ -517,7 +517,9 @@ static int link_module(Pkg *p, u32 index, const struct module_header *h, File *f
         !within(m, d->settings, d->setting_count, sizeof *d->settings) ||
         !within(m, d->screens, d->screen_count, sizeof(struct screen)) ||
         !within(m, d->entries, d->entry_count, sizeof(struct menu_entry)) ||
-        (index == 0 && !rvx_entries_valid(p, d->entries, d->entry_count)))
+        (index == 0 && !rvx_entries_valid(p, d->entries, d->entry_count)) ||
+        (index && d->indicator_count) ||
+        !within(m, d->indicators, d->indicator_count, sizeof(struct rv_indicator)))
         return 0;
     const struct screen *screens = d->screens;
     for (u32 i = 0; i < d->screen_count; i++)
@@ -736,6 +738,7 @@ void cfw_rvx_boot(void)
     for (Pkg *p = rvx_packages; p; p = p->next)
         start(p);
     rvx_install_menus();
+    rvx_indicators_bind();
 }
 
 void rvx_release_screen(Pkg *p, u32 index)

@@ -352,8 +352,8 @@ void rv_ui_invalidate(rv_extension_handle self, const struct rv_rect *r)
     osos_ui_invalidate_rect(part);
 }
 
-/* NULL reads every open screen of the extension again, and the panes that
- * last showed its rows. */
+/* NULL reads every open screen of the extension again, the panes that last
+ * showed its rows and its status indicators. */
 void rv_ui_refresh(rv_extension_handle self, const char *s)
 {
     Pkg *p = (Pkg *)self;
@@ -364,8 +364,10 @@ void rv_ui_refresh(rv_extension_handle self, const char *s)
                 core_lists_ask_available(f->native, f->screen, &f->ctx);
             rvx_native_refresh(f);
         }
-    if (!s)
+    if (!s) {
         rvx_refresh_pane(p);
+        rvx_indicators_refresh(p);
+    }
     rv_ui_invalidate(self, NULL);
 }
 

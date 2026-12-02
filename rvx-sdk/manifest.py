@@ -11,7 +11,7 @@ manifest.toml:
     version = "0.1.0"
     author = "Who"
     license = "GPL-3.0-only"     # GPL-3.0 compatible
-    api = "2.1"                  # the oldest core API major.minor the extension runs on
+    api = "2.4"                  # the oldest core API major.minor the extension runs on
     stability = "beta"           # optional: alpha, beta or stable, the author's word
     category = "effects"         # where Settings > Extensions lists it: effects, media,
                                  # system, other, or library: one module, no sites or
@@ -50,9 +50,11 @@ manifest.toml:
     [[asset]]
     name = "eq-icon"             # [a-z0-9_-]{1,31}
     file = "assets/eq.png"       # .png becomes a bitmap, anything else is data
-    pane = "icon"                # for a menu pane: icon (a 78 x 121 coverage mask, drawn in
-                                 # the system colour), picture (one of the pane sizes, which
-                                 # picks the pane's shape) or badge (20 x 16, beside a count line)
+    kind = "icon"                # what the bitmap is drawn as: icon (a 78 x 121 coverage mask,
+                                 # drawn in the system colour), picture (one of the pane sizes,
+                                 # which picks the pane's shape), badge (20 x 16, beside a count
+                                 # line) or indicator (a mask of at most 32 x 14 on Now Playing;
+                                 # preload must be always)
     preload = "optional"         # read into RAM as stored with the main module:
                                  # always, optional (the default, read on request)
                                  # or never (the default with compress = false)
@@ -126,7 +128,7 @@ RESERVED_IDS = {CORE_ID, CORE_LIBRARY_ID, "rv"}
 CORE_LIBRARIES = frozenset({CORE_ID})
 MODULE_PATTERN = re.compile(r"[a-z0-9_-]+")
 ASSET_PATTERN = re.compile(r"[a-z0-9_-]{1,31}")
-ASSET_KEYS = {"name", "file", "preload", "compress", "pane"}
+ASSET_KEYS = {"name", "file", "preload", "compress", "kind"}
 PRELOAD = ("always", "optional", "never")
 # What a path in a generated makefile cannot hold.
 FILE_UNSAFE = re.compile(r"[\s$#:%;\\|*?\[\]()]")
@@ -139,7 +141,7 @@ LIBRARIES_KEYS = {"required", "optional"}
 # RVX_API_LAYOUT in payload/rvx/internal.h: the minor that last changed a struct
 # an extension fills in, and the oldest api a manifest packed with this SDK
 # names.
-OLDEST_API = 2 << 16 | 1
+OLDEST_API = 2 << 16 | 4
 EXPORT_PATTERN = re.compile(r"[A-Za-z_][A-Za-z0-9_]*")
 LICENSES = {
     "GPL-3.0-only",
@@ -556,15 +558,23 @@ def assets(document):
         png = asset["file"].lower().endswith(".png")
         if png and "compress" in asset:
             raise ValueError(f"asset {name}: bitmaps are always compressed")
-        pane = asset.get("pane")
-        if pane is not None and pane not in bitmap.PANES:
-            raise ValueError(f"asset {name}: pane is one of {', '.join(bitmap.PANES)}")
-        if pane and not png:
-            raise ValueError(f"asset {name}: a pane {pane} is a .png")
+        kind = asset.get("kind")
+        if kind is not None and kind not in bitmap.KINDS:
+            raise ValueError(f"asset {name}: kind is one of {', '.join(bitmap.KINDS)}")
+        if kind and not png:
+            raise ValueError(f"asset {name}: a kind {kind} is a .png")
         compress = asset.get("compress", True)
-        preload = asset.get("preload", "optional" if compress else "never")
+        preload = asset.get(
+            "preload",
+            "always" if kind == "indicator" else "optional" if compress else "never",
+        )
         if preload not in PRELOAD:
             raise ValueError(f"asset {name}: preload is one of {', '.join(PRELOAD)}")
+        if kind == "indicator" and preload != "always":
+            raise ValueError(
+                f"asset {name}: an indicator is preloaded always, so Now Playing draws it"
+                " without reading the disk"
+            )
         if preload != "never" and not compress:
             raise ValueError(f"asset {name}: an uncompressed asset is never preloaded")
         checked.append(
@@ -573,7 +583,7 @@ def assets(document):
                 "file": asset["file"],
                 "preload": preload,
                 "compress": compress,
-                "pane": pane,
+                "kind": kind,
             }
         )
     return checked

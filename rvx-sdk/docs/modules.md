@@ -11,6 +11,7 @@ A module is one ELF, linked at 0 with `rvx.lds` and relocated into the Apple hea
 | `settings`, `setting_count` | `RV_SETTINGS(array)` |
 | `screens`, `screen_count` | `RV_SCREENS(array)` |
 | `entries`, `entry_count` | `RV_ENTRIES(array)` |
+| `indicators`, `indicator_count` | `RV_INDICATORS(array)`, see [Status indicators](indicators.md) |
 | `unload` | called before the hooks are unbound; may be NULL |
 | `setting_changed` | see [Settings](settings.md); may be NULL |
 | `service` | a table of the module's own functions for the extension's other modules and, for `main`, for other extensions; see [Services](#services); may be NULL |
@@ -20,7 +21,7 @@ A module is one ELF, linked at 0 with `rvx.lds` and relocated into the Apple hea
 `RV_API_MAJOR` and `RV_API_MINOR` in `rv_api.h` name the SDK. The manifest's `api` is the oldest core the extension runs on.
 
 - A core older than the manifest's `api` leaves the extension off.
-- `rvx-pack` refuses an `api` newer than the SDK, of another major, or below 2.1.
+- `rvx-pack` refuses an `api` newer than the SDK, of another major, or below 2.4.
 - Until the first release a minor may change a layout. The core refuses an image packed with an SDK older than the last such change.
 
 The core's services are exports of the library `core`. Every build imports from it without listing it. `core.toml` names each export with the API it appeared in. A module carries only the services it calls. An export newer than the manifest's `api` is an optional function: see [Optional functions](#optional-functions).

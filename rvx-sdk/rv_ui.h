@@ -147,5 +147,6 @@
 #define RV_SETTINGS(array) .settings = (array), .setting_count = RV_COUNT(array)
 #define RV_SCREENS(array) .screens = (array), .screen_count = RV_COUNT(array)
 #define RV_ENTRIES(array) .entries = (array), .entry_count = RV_COUNT(array)
+#define RV_INDICATORS(array) .indicators = (array), .indicator_count = RV_COUNT(array)
 
 #endif

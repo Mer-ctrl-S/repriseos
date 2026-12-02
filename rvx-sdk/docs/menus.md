@@ -70,7 +70,7 @@ Captions take the stock capitalisation: a word or a title-cased phrase, like App
 
 | Picture | Shows | Where |
 |---|---|---|
-| 78 x 121 mask, `pane = "icon"` | the label, the caption below and the icon on the system's box (or without it, with the pane's `.plain_icon`) | Settings only; every Settings row |
+| 78 x 121 mask, `kind = "icon"` | the label, the caption below and the icon on the system's box (or without it, with the pane's `.plain_icon`) | Settings only; every Settings row |
 | 119 x 119 | the picture with the caption beneath | Main, Music, Videos, Extras, Settings; the pane of a row without a picture on Main, Music and Videos that has another pane field, or on Main no `.preview` |
 | 142 x 87 | the picture with the caption beneath | the same; the pane of a row without a picture under Extras |
 | 130 x 128 | the label as a title line at the top, `.line` over the picture with `.number` in large digits under it, the caption beneath | Main, Music, Videos, Extras, Settings |

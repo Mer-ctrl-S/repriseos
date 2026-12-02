@@ -35,7 +35,7 @@ class PackTests(unittest.TestCase):
             )
 
     def test_refuses_a_manifest_below_the_layout_floor(self):
-        with self.assertRaisesRegex(ValueError, 'set api = "2.1" or newer'):
+        with self.assertRaisesRegex(ValueError, 'set api = "2.4" or newer'):
             self.pack("1.101")
 
     def test_accepts_a_manifest_at_the_layout_floor(self):
@@ -43,7 +43,7 @@ class PackTests(unittest.TestCase):
         with self.assertRaisesRegex(
             ValueError, "the manifest's modules are main, in that order"
         ):
-            self.pack("2.1")
+            self.pack("2.4")
 
 
 if __name__ == "__main__":

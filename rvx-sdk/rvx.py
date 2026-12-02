@@ -384,12 +384,13 @@ def module_image(values, image, offsets, imports=(), exports=()):
     )
 
 
-def asset_payload(path, pane=None):
+def asset_payload(path, role=None):
     """Kind and bytes of an asset file: a .png becomes a bitmap, checked as the
-    pane icon, picture or badge `pane` names; the rest is data."""
+    manifest `kind` `role` (icon, picture, badge or indicator); the rest is
+    data."""
     data = Path(path).read_bytes()
     if Path(path).suffix.lower() == ".png":
-        return KIND_BITMAP, bitmap.png_to_bmap(data, pane)
+        return KIND_BITMAP, bitmap.png_to_bmap(data, role)
     return KIND_DATA, data
 
 
@@ -649,7 +650,7 @@ def pack(prefix, out, toml, elves, api, firmware, libraries=()):
     ]
     assets = []
     for asset in checked_assets:
-        kind, data = asset_payload(toml.parent / asset["file"], asset["pane"])
+        kind, data = asset_payload(toml.parent / asset["file"], asset["kind"])
         assets.append({**asset, "kind": kind, "data": data})
     packed, entries = pack_extension(compiled, modules, assets, api, firmware)
     checked_entries = unpack(packed)[1]

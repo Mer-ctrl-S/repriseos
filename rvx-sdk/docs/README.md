@@ -8,6 +8,7 @@ An extension is a set of modules built for a firmware target and packed into one
 | [Modules](modules.md) | Entry point, descriptor, versions, module triggers, services, libraries, optional functions, build rules, when to use ARM, hooks |
 | [User interface](ui.md) | Declaring screens, rows, settings and entries; canvases; resource limits |
 | [Menu placement](menus.md) | Putting a row into a stock menu |
+| [Status indicators](indicators.md) | Marks on Now Playing beside the shuffle and repeat glyphs |
 | [Settings](settings.md) | Reading, writing and reacting to settings |
 | [Files](files.md) | The extension's data folder and the content folders it owns |
 | [Assets](assets.md) | Bitmaps and data packed into the `.rvx` |
@@ -71,7 +72,7 @@ description = "Adds a Hello page to Settings."
 version = "0.1.0"
 author = "You"
 license = "GPL-3.0-only"
-api = "2.1"                  # the oldest core API major.minor the extension runs on
+api = "2.4"                  # the oldest core API major.minor the extension runs on
 category = "other"           # where Settings > Extensions lists it
 
 [[module]]

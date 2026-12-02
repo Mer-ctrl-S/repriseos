@@ -19,7 +19,7 @@
 #include <stdint.h>
 
 #define RV_API_MAJOR 2
-#define RV_API_MINOR 3
+#define RV_API_MINOR 4
 #define RV_API_VERSION ((RV_API_MAJOR << 16) | RV_API_MINOR)
 
 /* A field of an Apple struct at an offset of the symbols header:
@@ -259,10 +259,11 @@ enum rv_transition {
 
 /* A bitmap asset of the extension by name, from a PNG in manifest.toml:
  * `.bitmap = RV_BITMAP("eq-icon")`. A menu pane's bitmap is an asset with
- * `pane = "icon"`, a 78 x 121 coverage mask the system draws in its own colour
- * like the stock Settings icons, or `pane = "picture"`, a colour picture of one
- * of the pane sizes; its badge is a `pane = "badge"` asset. The core decodes
- * only the ones shown. */
+ * `kind = "icon"`, a 78 x 121 coverage mask the system draws in its own colour
+ * like the stock Settings icons, or `kind = "picture"`, a colour picture of one
+ * of the pane sizes; its badge is a `kind = "badge"` asset. A status
+ * indicator's icon is a `kind = "indicator"` mask. The core decodes only the
+ * ones shown. */
 struct rv_bitmap {
     const char *asset;
 };
@@ -433,7 +434,7 @@ struct rv_pane {
 
 /* The parts of a menu pane only some shapes have, each static or computed:
  * the line over the 130 x 128 picture, the number in large digits under it,
- * and the 20 x 16 badge (`pane = "badge"`) before the 146 x 110 pane's
+ * and the 20 x 16 badge (`kind = "badge"`) before the 146 x 110 pane's
  * caption. */
 struct rv_pane_extra {
     const char *line;
@@ -629,6 +630,20 @@ struct rv_menu_entry {
     const char *host_after;
 };
 
+/* A status indicator on Now Playing, before Apple's shuffle and repeat glyphs:
+ * `text`, then `icon`. The text takes the glyphs' font. Both take the glyphs'
+ * ink, so a theme reaches them. Indicators follow the extensions' load order,
+ * then their list order. Those past 160 px are left out. `available` (NULL:
+ * always) and `text` (NULL or a NULL result: no text) get only ctx->self set.
+ * The core asks them on the UI task whenever Now Playing asks for its glyphs
+ * and on rv_ui_refresh(self, NULL); they must not call rv_ui_refresh. `icon` is
+ * a `kind = "indicator"` asset, a mask of at most 32 x 14. */
+struct rv_indicator {
+    const char *(*text)(const struct rv_context *ctx);
+    const struct rv_bitmap *icon;
+    int (*available)(const struct rv_context *ctx);
+};
+
 /* Returned by a module's entry; everything it points to lives as long as the
  * module is loaded. The main module's declares everything. A screen or
  * manual module's declares only its own hooks, screens and unload: the core
@@ -650,6 +665,8 @@ struct rv_descriptor {
     uint32_t screen_count;
     const struct rv_menu_entry *entries;
     uint32_t entry_count;
+    const struct rv_indicator *indicators;
+    uint32_t indicator_count;
     /* A table of the module's own functions for the extension's other modules,
      * read with rv_module_service; may be NULL. */
     const void *service;
@@ -746,8 +763,9 @@ int (rv_ui_push)(rv_extension_handle self, const char *screen, void *arg);
 void (rv_ui_pop)(rv_extension_handle self);
 /* Redraws the rows of screen `screen` whose text changed and asks a list's
  * `available` again. NULL reads every open screen of the extension again,
- * and the panes that last showed a row of it: caption_text, line_text,
- * number_text, bitmap_for, badge_for and caption_setting. */
+ * the panes that last showed a row of it (caption_text, line_text,
+ * number_text, bitmap_for, badge_for and caption_setting) and its status
+ * indicators. */
 void (rv_ui_refresh)(rv_extension_handle self, const char *screen);
 /* Highlight a dynamic-list row, clamped to its current count. If covered
  * by another screen, apply on return. An empty list has no selection. */

@@ -7,14 +7,15 @@
 | `name` | how the extension refers to it, `[a-z0-9_-]{1,31}` |
 | `file` | the source file |
 | `preload` | when the asset is read into RAM with the main module: `always`, for what a hook needs without disk access; `optional` (the default), read on request; `never` (the default with `compress = false`), read on request, for large or rarely used assets |
-| `pane` | the bitmap's role in a menu pane, a pane's `.bitmap` or `.badge`; see the table below |
+| `kind` | what the bitmap is drawn as; see the table below |
 | `compress = false` | data only: stored raw so `rv_asset_read` can seek in it; `preload` must be `never`. Bitmaps are always compressed |
 
-| `pane` | Bitmap |
+| `kind` | Bitmap |
 |---|---|
 | `"icon"` | a 78 x 121 Settings icon mask the system draws in its own colour, from the PNG's alpha or, if opaque grayscale, its gray level |
 | `"picture"` | a colour picture of 119 x 119, 142 x 87, 130 x 128, 146 x 110 or 132 x 145; the size picks the pane's shape (see [Menu placement](menus.md#the-pane)) |
 | `"badge"` | the 20 x 16 badge before the 146 x 110 pane's count line |
+| `"indicator"` | a mask of at most 32 x 14 for a [status indicator](indicators.md), made like an icon; its `preload` must be `always`, so Now Playing draws it without reading the disk |
 
 The packer rejects other sizes.
 
@@ -23,7 +24,7 @@ The packer rejects other sizes.
 | `rv_asset_load(self, name, &bytes)` | a decoded copy, freed with `rv_free` |
 | `rv_asset_read(self, name, offset, out, bytes, &got)` | part of an asset stored with `compress = false`; `got` is the count copied |
 | `rv_asset_open(self, name, &file)` | such an asset, with `preload = "never"`, as a handle for `rv_file_read`, `rv_file_seek` and `rv_file_close`, offsets from its start |
-| `RV_BITMAP("name")` | a bitmap for `rv_gfx_bitmap` and pane `.bitmap` fields |
+| `RV_BITMAP("name")` | a bitmap for `rv_gfx_bitmap`, pane `.bitmap` fields and an indicator's `.icon` |
 
 Decoded bitmaps count against the extension's memory. Of its pane pictures, a menu holds only the one on screen decoded. A canvas holds its bitmaps decoded while it is open. `rv_gfx_bitmap` decodes a bitmap on its first draw only.
 

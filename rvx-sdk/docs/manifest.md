@@ -15,7 +15,7 @@
 | `[libraries]` | optional: two lists, `required` and `optional`, of the library ids whose functions the modules call; at most four ids in all; see [Libraries](modules.md#libraries) |
 | `exports` | a library's functions, by C name |
 | `[[module]]` | one table per module: `name`; `trigger`, which is `always` for the first module, `main`, and `screen` or `manual` for the others; `screens` with `trigger = "screen"`; `preload` for a module after `main`; see [Triggers](modules.md#triggers) |
-| `[[asset]]` | `name`, `file`, and optionally `pane`, `preload` and `compress`, see [Assets](assets.md) |
+| `[[asset]]` | `name`, `file`, and optionally `kind`, `preload` and `compress`, see [Assets](assets.md) |
 | `[[site]]` | a raw hook site, see [Raw sites](raw-sites.md) |
 
 ```toml
@@ -25,7 +25,7 @@ description = "Shift the sound towards the left or right ear in decibel steps, o
 version = "0.1.0"
 author = "RepriseOS contributors"
 license = "GPL-3.0-only"
-api = "2.1"
+api = "2.4"
 category = "effects"
 
 [[module]]
@@ -40,5 +40,5 @@ screens = ["editor"]
 [[asset]]
 name = "settings-balance"
 file = "assets/settings-balance.png"
-pane = "icon"
+kind = "icon"
 ```

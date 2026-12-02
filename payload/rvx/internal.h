@@ -43,6 +43,8 @@ struct rvx_descriptor {
     u32 screen_count;
     const void *entries;
     u32 entry_count;
+    const void *indicators; /* struct rv_indicator */
+    u32 indicator_count;
     const void *service;
 };
 
@@ -57,10 +59,10 @@ enum {
     RVX_MODULES = 15,
     RVX_FIRMWARE_ID = 0x660eb6ff,
     RVX_API_MAJOR = 2,
-    RVX_API = (RVX_API_MAJOR << 16) | 3,
-    /* 2.1 reads 14 colour roles from rv_ui_set_colors: an image an older SDK
-     * packed passes 11. */
-    RVX_API_LAYOUT = (RVX_API_MAJOR << 16) | 1
+    RVX_API = (RVX_API_MAJOR << 16) | 4,
+    /* 2.4 adds the indicators to the descriptor: an image an older SDK packed
+     * has a shorter one. */
+    RVX_API_LAYOUT = (RVX_API_MAJOR << 16) | 4
 };
 
 enum {
@@ -210,11 +212,18 @@ void cfw_rvx_flush(void);
 void rvx_stop_timers(Pkg *, const struct rvx_module *);
 
 
-_Static_assert(sizeof(struct rvx_descriptor) == 48 &&
+_Static_assert(sizeof(struct rvx_descriptor) == 56 &&
                    sizeof(struct rvx_manifest) == 56 && sizeof(struct entry) == 20,
                "RVX ABI");
 int rvx_load_module(Pkg *, u32);
 void rvx_install_menus(void);
+/* Binds the filter that adds the running extensions' status indicators to Now
+ * Playing's shuffle image, when any declares some. Once, after the boot starts
+ * them. */
+void rvx_indicators_bind(void);
+/* Now Playing asks for its shuffle image again: `p`'s indicators changed, or
+ * for NULL every extension's, as after an asset provider change. */
+void rvx_indicators_refresh(Pkg *p);
 
 /* The running marker names the extension whose code the runtime calls directly;
  * a crash there is attributed to it before any address lookup. */

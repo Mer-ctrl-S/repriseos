@@ -4,7 +4,7 @@ description = "Exercises the RepriseVM hook loader on OSOS 2.0.5."
 version = "1.0"
 author = "RepriseOS"
 license = "GPL-3.0-only"
-api = "2.1"
+api = "2.4"
 category = "other"
 
 [[module]]

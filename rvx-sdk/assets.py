@@ -59,7 +59,7 @@ def catalog(toml_path, rvx_path):
                 document["id"],
                 name,
                 bmap,
-                declared[name]["pane"] == "icon",
+                declared[name]["kind"] == "icon",
                 declared[name]["preload"],
             )
         )

@@ -114,7 +114,7 @@ An empty list has no selection.
 
 ## Redraws
 
-`rv_ui_refresh(self, NULL)` re-reads every open screen of the extension. It also re-reads the panes that last showed one of its rows, and its list screens' per-row panes.
+`rv_ui_refresh(self, NULL)` re-reads every open screen of the extension. It also re-reads the panes that last showed one of its rows, its list screens' per-row panes and its [status indicators](indicators.md).
 
 `rv_ui_redraw(self)` redraws everything on screen, after a colour or artwork change. `rv_ui_redraw_count()` counts those redraws. An extension that keeps something made from the colours or the stock artwork makes it again when the count changes.
 

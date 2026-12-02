@@ -4,7 +4,7 @@ description = "Exercise RVX screens, rows and menu input on the iPod."
 version = "0.1.0"
 author = "RepriseOS"
 license = "GPL-3.0-only"
-api = "2.1"
+api = "2.4"
 category = "other"
 
 [[module]]
@@ -14,4 +14,4 @@ trigger = "always"
 [[asset]]
 name = "info"
 file = "assets/info.png"
-pane = "icon"
+kind = "icon"
