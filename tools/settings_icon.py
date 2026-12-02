@@ -8,6 +8,7 @@ import struct
 import subprocess
 import zlib
 from pathlib import Path
+from xml.etree import ElementTree
 
 WIDTH, HEIGHT, SCALE = 78, 121, 8
 
@@ -42,6 +43,60 @@ def render(source, output):
     )
     if len(mask) != w * h:
         raise ValueError("Expected a single SVG image")
+    if ElementTree.parse(source).getroot().get("data-finish") == "stock-rim":
+        rows = stock_rim_rows(mask, w, h)
+    else:
+        rows = beveled_rows(mask, w, h)
+    header = struct.pack(">IIBBBBB", WIDTH, HEIGHT, 8, 0, 0, 0, 0)
+    output.write_bytes(
+        b"\x89PNG\r\n\x1a\n"
+        + chunk(b"IHDR", header)
+        + chunk(b"IDAT", zlib.compress(rows, 9))
+        + chunk(b"IEND", b"")
+    )
+
+
+def stock_rim_rows(mask, w, h):
+    # Keep the SVG face intact; Apple's Brightness rays have a two-pixel outer rim.
+    rim = subprocess.check_output(
+        [
+            "magick",
+            "-size",
+            f"{w}x{h}",
+            "-depth",
+            "8",
+            "gray:-",
+            "-morphology",
+            "Dilate",
+            f"Disk:{2 * SCALE}",
+            "-depth",
+            "8",
+            "gray:-",
+        ],
+        input=mask,
+    )
+    pixels = bytearray(WIDTH * HEIGHT)
+    for y in range(75):
+        face = min(235, round(229 - (y - 12) * 1.4))
+        for x in range(WIDTH):
+            brightness = 0
+            for sy in range(SCALE):
+                start = (y * SCALE + sy) * w + x * SCALE
+                for i in range(start, start + SCALE):
+                    coverage = mask[i]
+                    edge = 28 * (255 - mask[i + 4 * w]) // 255
+                    brightness += (
+                        coverage * (face - edge) + (255 - coverage) * rim[i] * 38 // 255
+                    )
+            pixels[y * WIDTH + x] = round(brightness / (255 * SCALE**2))
+    for y in range(85, HEIGHT):
+        opacity = 0.42 * ((128 - y - 0.5) / 40) ** 1.5
+        for x in range(WIDTH):
+            pixels[y * WIDTH + x] = round(pixels[(154 - y) * WIDTH + x] * opacity)
+    return b"".join(b"\0" + pixels[i : i + WIDTH] for i in range(0, len(pixels), WIDTH))
+
+
+def beveled_rows(mask, w, h):
     distance = [10000.0 if value >= 128 else 0.0 for value in mask]
     diagonal = math.sqrt(2)
     for step in (1, -1):
@@ -90,13 +145,7 @@ def render(source, output):
                     / SCALE**2
                 )
             )
-    header = struct.pack(">IIBBBBB", WIDTH, HEIGHT, 8, 0, 0, 0, 0)
-    output.write_bytes(
-        b"\x89PNG\r\n\x1a\n"
-        + chunk(b"IHDR", header)
-        + chunk(b"IDAT", zlib.compress(rows, 9))
-        + chunk(b"IEND", b"")
-    )
+    return rows
 
 
 def main():

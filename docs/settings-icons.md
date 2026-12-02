@@ -20,6 +20,7 @@ the extensions repository.
 
 Keep an editable SVG beside the PNG. Draw only the white silhouette on black
 in a `viewBox="0 0 78 121"`; omit shading and reflection from the SVG.
+Set `data-finish="stock-rim"` on the SVG root for the two-pixel outer rim used by CFW Info.
 With ImageMagick installed, run from the repository root:
 
 ```sh
@@ -28,7 +29,6 @@ python3 tools/settings_icon.py icon.svg icon.png
 
 The renderer applies the native bevel, gradient and reflection at 8×
 resolution, then downsamples to the native size. Commit both the SVG and PNG.
-The info icon was originally rendered from a font and has no SVG source.
 A PNG in `payload/rvx/assets/` goes into the asset trailer after the runtime
 in `reprise.bin`; the runtime's own row names it by its file stem in a
 `struct bitmap`, as an extension names an asset of its package. An extension
