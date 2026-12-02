@@ -24,14 +24,13 @@ For a manual install, copy the trusted `.rvx` and its dependencies to `/Reprise/
 eject and restart. RepriseOS also reads `/Revola/Extensions/`. The Reprise copy takes
 priority when both folders contain the same extension ID.
 
-Developers can build extensions for Apple 2.0.5 with the [RepriseOS RVX SDK](rvx-sdk/README.md),
-based on the Revola SDK.
+Developers can build extensions for Apple 2.0.5 with the [RepriseOS RVX SDK](rvx-sdk/README.md).
 
 ## Repository layout
 
 - `payload/`: OSOS features, C patch declarations, and UI definitions.
 - [`rvx-sdk/`](rvx-sdk/README.md): headers, build tools, and an example for RVX extensions.
-- [`eapp-sdk/`](eapp-sdk/README.md): SDK for games and apps on Apple's eApp host, a copy of the Revola eApp SDK; packages go to `/Reprise/Games/<id>/` and `/Reprise/Apps/<id>/` for the Homebrew extension.
+- [`eapp-sdk/`](eapp-sdk/README.md): SDK for games and apps on Apple's eApp host; packages go to `/Reprise/Games/<id>/` and `/Reprise/Apps/<id>/` for the Homebrew extension.
 - [`doom/`](doom/README.md) and [`nes/`](nes/README.md): DoomGeneric and InfoNES ports on that SDK.
 - `patching/`: Python recipe builder, native UI generation, and framework tests.
 - `firmware/`: pinned Apple inputs, hardware eligibility and native UI metadata.

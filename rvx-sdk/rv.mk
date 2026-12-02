@@ -8,7 +8,7 @@
 #   main_ARM_SOURCES := dsp.c    # optional: compiled as ARM
 #   EXTRA_CFLAGS := -I../shared  # optional, set before the include
 #   LIBRARY_PATH := ..           # optional: where the listed libraries' directories are
-#   include $(or $(SDK),$(error set SDK to an unpacked revola SDK))/rv.mk
+#   include $(or $(SDK),$(error set SDK to an unpacked RVX SDK))/rv.mk
 #
 # `make check` runs tests/run.py with the SDK when the extension has one.
 

@@ -44,8 +44,7 @@ KIND ?= game
 HEAP_KIB ?= 5120
 VERSION ?= 1.0
 EAPP_WERROR ?= -Werror
-# The symbols header copied from the Revola reversing repository: the host interface
-# ids, types and image limits.
+# The firmware symbols header: the host interface ids, types and image limits.
 EAPP_SYMBOLS := $(SDK)/firmware/osos-2.0.5.h
 EAPP_HEADER_BYTES := $(shell grep -E '^\#define GameImageHeader_bytes ' $(EAPP_SYMBOLS) | cut -d' ' -f3)
 
