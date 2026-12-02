@@ -12,6 +12,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import bundle
 import release_assets as release
+from export_bundle import MINIMUM_INSTALLER_VERSION
 
 
 class ReleaseAssetsTests(unittest.TestCase):
@@ -27,7 +28,9 @@ class ReleaseAssetsTests(unittest.TestCase):
         # Recipes are opaque to collection; assembly has separate integration tests.
         (self.root / "component").write_bytes(b"test component")
         spec = bundle.helper_spec(
-            release.ROOT / "usb-helper/tests/fixtures", "0.3.0", "0.2.8"
+            release.ROOT / "usb-helper/tests/fixtures",
+            "0.3.0",
+            MINIMUM_INSTALLER_VERSION,
         )
         spec["purpose"] = "release"
         for name, format_name, fields in (
@@ -59,7 +62,9 @@ class ReleaseAssetsTests(unittest.TestCase):
         raw = (self.output / "classic-manifest.json").read_bytes()
         manifest = json.loads(raw)
         self.assertEqual(manifest["compatibility"]["target"], "classic")
-        self.assertEqual(manifest["minimum_installer_version"], "0.2.8")
+        self.assertEqual(
+            manifest["minimum_installer_version"], MINIMUM_INSTALLER_VERSION
+        )
         hashes = set(manifest["assets"])
         with zipfile.ZipFile(self.output / "repriseos-classic.zip") as archive:
             self.assertEqual(archive.read("manifest.json"), raw)
