@@ -95,6 +95,7 @@ static int open_path(Pkg *p, const char *name, int mode, File **out)
         osos_file_close(handle);
         return NO_MEMORY;
     }
+    rvx_count_alloc(p, sizeof *f);
     f->handle = handle;
     f->writable = mode == 2;
     f->next = p->files;
@@ -175,6 +176,7 @@ void rvx_file_close(Pkg *p, File *f)
         return;
     *it = f->next;
     osos_file_close(f->handle);
+    rvx_count_free(p, sizeof *f);
     osos_import_free(f);
 }
 
@@ -319,11 +321,16 @@ void *rvx_asset_load(Pkg *p, const char *name, u32 *bytes)
         else
             ok = read_asset(p, e, out);
     } else {
-        uint8_t *src = cached ? cached : osos_import_alloc(e->stored ? e->stored : 1);
+        u32 stored = e->stored ? e->stored : 1;
+        uint8_t *src = cached ? cached : osos_import_alloc(stored);
+        if (src && !cached)
+            rvx_count_alloc(p, stored);
         ok = src && (cached || read_asset(p, e, src)) &&
              rvx_decode(src, e->stored, out, e->size);
-        if (src && !cached)
+        if (src && !cached) {
+            rvx_count_free(p, stored);
             osos_import_free(src);
+        }
     }
     if (!ok) {
         rvx_free(p, out);

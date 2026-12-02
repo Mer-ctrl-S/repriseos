@@ -95,7 +95,7 @@ struct entry {
 struct rvx_module {
     uint8_t *image;
     const struct rvx_descriptor *desc;
-    u32 size, text, export_count;
+    u32 size, text, export_count, image_bytes;
 
     struct rvx_export {
         u32 name, offset;
@@ -119,12 +119,41 @@ struct rvx_package {
     struct rvx_value *settings;
     void **preloaded;
     u32 resource_base, resource_count;
+    u32 live, peak; /* heap it holds now and the most it held */
+    Pkg *holder;    /* the extension holding what a conflict lost, NULL for the core */
+    uint8_t failure, library; /* enum rvx_failure; the manifest's library it names */
     char id[33], path[];
 };
 
-extern Pkg *rvx_packages;
+/* Why a package is not running, in the order the reprise library reports
+ * it. A package rejected at inspection keeps its record with no manifest. */
+enum rvx_failure {
+    RVX_RUNNING,
+    RVX_FAIL_CONFLICT,       /* a content folder or hook site another one holds */
+    RVX_FAIL_NO_LIBRARY,     /* a required library missing or not running */
+    RVX_FAIL_LIBRARY_SYMBOL, /* a required library without a function it imports */
+    RVX_FAIL_NO_MEMORY,
+    RVX_FAIL_SITE_MISMATCH, /* a hook site whose firmware word differs */
+    RVX_FAIL_LOAD,          /* any other load failure */
+    RVX_FAIL_CRASHED,       /* reserved: skipped after a crash until the file changes */
+    RVX_FAIL_INCOMPATIBLE,  /* packed for another API layout or firmware */
+    RVX_FAIL_TOO_NEW,       /* needs a newer API than this core's */
+    RVX_FAIL_UNREADABLE,    /* damaged, or a manifest the runtime refuses */
+    RVX_FAIL_DUPLICATE      /* an earlier file has the same id */
+};
+
+extern Pkg *rvx_packages, *rvx_rejected;
+
+/* Counts an Apple heap block of `bytes` to `p`, or to the core for NULL. */
+void rvx_count_alloc(Pkg *p, u32 bytes);
+void rvx_count_free(Pkg *p, u32 bytes);
+/* The runtime image and the heap of its own screens. */
+u32 rvx_core_bytes(void);
 
 int rvx_bind(Pkg *, const struct rvx_hook *);
+/* rvx_bind that records why a refusal fails the package in its failure and
+ * holder. */
+int rvx_bind_reason(Pkg *, const struct rvx_hook *);
 void rvx_bind_core(const struct rvx_hook *);
 int rvx_unbind(Pkg *, const struct rvx_hook *);
 void rvx_remove_hooks(Pkg *, const struct rvx_module *);

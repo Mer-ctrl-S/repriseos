@@ -78,7 +78,9 @@ if (example_double)
 
 On RepriseOS, extensions and their libraries start at boot, so an optional library installed later is used from the next boot. A library listed as `required` is never NULL, and a test against one does not compile.
 
-A library has no Enabled setting. Its page lists the extensions using it, and Select on it only clears its crash mark after a crash in library code. The `dsp` extension of the extensions repository is a library, and the audio effects there call it.
+The core answers the library id `reprise` itself. List it as `optional`. `reprise_legacy_preference` reads an old firmware preference. `reprise_extension_count`, `reprise_extension` and `reprise_extension_library` report each installed extension: its manifest texts, its state or the reason it fails to start, the heap it holds now and at most, and the files the core refused at boot with the reason. `reprise_core_bytes` gives the heap of the runtime image and its own screens. The Extension Info extension shows them in Settings > Extensions.
+
+A library has no Enabled setting. Its page in Extension Info lists the extensions using it. The `dsp` extension of the extensions repository is a library, and the audio effects there call it.
 
 ## Build rules
 

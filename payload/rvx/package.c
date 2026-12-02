@@ -24,7 +24,7 @@ struct symbol_import {
 
 enum { MAX_MANIFEST = 1024, MAX_IMAGE = 2 * 1024 * 1024 };
 
-Pkg *rvx_packages;
+Pkg *rvx_packages, *rvx_rejected;
 
 u32 rvx_hash(const char *s)
 {
@@ -60,6 +60,7 @@ static void collect(Pkg **list, const char *folder, const char *name)
     Pkg *file = osos_import_alloc(sizeof *file + prefix + len + 2);
     if (!file)
         return;
+    rvx_count_alloc(file, sizeof *file + prefix + len + 2);
     for (unsigned i = 0; i < prefix; i++)
         file->path[i] = folder[i];
     file->path[prefix] = '/';
@@ -129,40 +130,50 @@ static int content_valid(Pkg *p, unsigned off, unsigned count)
     return 1;
 }
 
+/* RVX_RUNNING for a package the runtime can start, else why it cannot. */
 static int inspect(Pkg *p, void *f)
 {
     struct rvx_header h;
     u32 bytes;
-    if (!read_exact(f, &h, sizeof h) || h.magic != 0x30585652 || h.format != 1 ||
-        h.firmware != RVX_FIRMWARE_ID || (h.sdk_api >> 16) != RVX_API_MAJOR ||
-        h.sdk_api < RVX_API_LAYOUT || h.manifest_bytes < sizeof(struct rvx_manifest) ||
+    if (!read_exact(f, &h, sizeof h) || h.magic != 0x30585652)
+        return RVX_FAIL_UNREADABLE;
+    if (h.format != 1 || h.firmware != RVX_FIRMWARE_ID ||
+        (h.sdk_api >> 16) != RVX_API_MAJOR || h.sdk_api < RVX_API_LAYOUT)
+        return RVX_FAIL_INCOMPATIBLE;
+    if (h.manifest_bytes < sizeof(struct rvx_manifest) ||
         h.manifest_bytes > MAX_MANIFEST || !h.entries || h.entries > 4096 ||
         osos_file_size(f, &bytes))
-        return 0;
+        return RVX_FAIL_UNREADABLE;
     u32 cat = (h.manifest_bytes + 3) & ~3u,
         metadata = cat + h.entries * sizeof(struct entry);
     if (bytes < sizeof h + metadata)
-        return 0;
+        return RVX_FAIL_UNREADABLE;
     uint8_t block[512];
     u32 hash = 2166136261u;
     for (u32 left = bytes - sizeof h; left;) {
         u32 n = left < sizeof block ? left : sizeof block;
         if (!read_exact(f, block, n))
-            return 0;
+            return RVX_FAIL_UNREADABLE;
         for (u32 i = 0; i < n; i++)
             hash = (hash ^ block[i]) * 16777619u;
         left -= n;
     }
     if (hash != h.hash || osos_file_seek(f, sizeof h, 0))
-        return 0;
+        return RVX_FAIL_UNREADABLE;
     struct rvx_manifest *m = p->manifest = osos_import_alloc(metadata);
-    if (!m || !read_exact(f, m, metadata) || m->magic != 0x464d5652 ||
-        m->version != 4 || (m->minimum_api >> 16) != RVX_API_MAJOR ||
-        m->minimum_api > RVX_API || m->category < 1 || m->category > 5 || !m->modules ||
-        m->modules > RVX_MODULES || m->modules > h.entries || m->sites > RVX_RAW_MAX ||
-        m->content_count > 4 || m->library_count > 4 ||
-        m->optional_count > m->library_count)
-        return 0;
+    if (!m)
+        return RVX_FAIL_NO_MEMORY;
+    rvx_count_alloc(p, metadata);
+    if (!read_exact(f, m, metadata) || m->magic != 0x464d5652 || m->version != 4)
+        return RVX_FAIL_UNREADABLE;
+    if ((m->minimum_api >> 16) != RVX_API_MAJOR)
+        return RVX_FAIL_INCOMPATIBLE;
+    if (m->minimum_api > RVX_API)
+        return RVX_FAIL_TOO_NEW;
+    if (m->category < 1 || m->category > 5 || !m->modules || m->modules > RVX_MODULES ||
+        m->modules > h.entries || m->sites > RVX_RAW_MAX || m->content_count > 4 ||
+        m->library_count > 4 || m->optional_count > m->library_count)
+        return RVX_FAIL_UNREADABLE;
     p->sites = (const void *)(m + 1);
     p->records = (const void *)(p->sites + m->sites);
     p->strings = (const char *)(p->records + m->modules);
@@ -172,15 +183,18 @@ static int inspect(Pkg *p, void *f)
         !strings_valid(p, m->content, m->content_count) ||
         !content_valid(p, m->content, m->content_count) ||
         !strings_valid(p, m->libraries, m->library_count))
-        return 0;
+        return RVX_FAIL_UNREADABLE;
     const char *id = p->strings + m->text[0];
     if (*id < 'a' || *id > 'z')
-        return 0;
+        return RVX_FAIL_UNREADABLE;
     for (unsigned i = 0; id[i]; i++) {
         char c = id[i];
         if (i >= sizeof p->id - 1 ||
-            !((c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '-' || c == '_'))
-            return 0;
+            !((c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '-' ||
+              c == '_')) {
+            p->id[0] = 0;
+            return RVX_FAIL_UNREADABLE;
+        }
         p->id[i] = c;
     }
     for (unsigned i = 0; i < m->sites; i++) {
@@ -188,14 +202,14 @@ static int inspect(Pkg *p, void *f)
         if (!strings_valid(p, raw->name, 1) || (raw->address & 3) || raw->argc > 4 ||
             (raw->kind != 0 && raw->kind != 1 && raw->kind != 4) ||
             (raw->kind == 4 && raw->argc))
-            return 0;
+            return RVX_FAIL_UNREADABLE;
         for (unsigned j = 0; j < i; j++)
             if (p->sites[j].address == raw->address)
-                return 0;
+                return RVX_FAIL_UNREADABLE;
     }
     if (!strings_valid(p, p->records[0].name, 1) ||
         !cfw_string_equal(p->strings + p->records[0].name, "main"))
-        return 0;
+        return RVX_FAIL_UNREADABLE;
     p->entries = h.entries;
     p->catalog = (void *)((uint8_t *)m + cat);
     for (unsigned i = 0; i < h.entries; i++) {
@@ -204,7 +218,7 @@ static int inspect(Pkg *p, void *f)
             e->offset < sizeof h + metadata || (e->offset & 3) || e->offset > bytes ||
             e->stored > bytes - e->offset || (!e->codec && e->stored != e->size) ||
             (i < m->modules) != (e->kind == 0))
-            return 0;
+            return RVX_FAIL_UNREADABLE;
         if (i < m->modules) {
             const struct module_record *r = p->records + i;
             if (e->codec || e->size < sizeof(struct module_header) ||
@@ -213,11 +227,14 @@ static int inspect(Pkg *p, void *f)
                 (!i) != (r->trigger == 0) || r->trigger > 2 || r->preload > 2 ||
                 r->reserved || (r->trigger == 1) != !!r->screens ||
                 !strings_valid(p, r->first_screen, r->screens))
-                return 0;
+                return RVX_FAIL_UNREADABLE;
         }
     }
     p->modules = osos_import_alloc(m->modules * sizeof *p->modules);
-    return p->modules != NULL;
+    if (!p->modules)
+        return RVX_FAIL_NO_MEMORY;
+    rvx_count_alloc(p, m->modules * sizeof *p->modules);
+    return RVX_RUNNING;
 }
 
 static Pkg *library(u32 hash)
@@ -226,6 +243,87 @@ static Pkg *library(u32 hash)
         if (p->manifest->category == 5 && rvx_hash(p->id) == hash)
             return p;
     return NULL;
+}
+
+static int optional(const Pkg *p, unsigned index);
+
+/* The started packages, then the rejected files. */
+static Pkg *extension_at(u32 index)
+{
+    for (Pkg *p = rvx_packages; p; p = p->next)
+        if (!index--)
+            return p;
+    for (Pkg *p = rvx_rejected; p; p = p->next)
+        if (!index--)
+            return p;
+    return NULL;
+}
+
+uint32_t reprise_extension_count(void)
+{
+    u32 count = 0;
+    while (extension_at(count))
+        count++;
+    return count;
+}
+
+/* Manifest text `field`; "" when the manifest has none. */
+static const char *manifest_text(const Pkg *p, unsigned field)
+{
+    u32 offset = p->manifest ? p->manifest->text[field] : 0;
+    return p->manifest && offset < p->manifest->strings ? p->strings + offset : "";
+}
+
+/* The manifest's library at `index`, NULL past the last. */
+static const char *library_id(const Pkg *p, u32 index, int *is_optional)
+{
+    if (!p || !p->manifest || index >= p->manifest->library_count)
+        return NULL;
+    const char *s = p->strings + p->manifest->libraries;
+    for (u32 i = 0; i < index; i++)
+        while (*s++) {
+        }
+    if (is_optional)
+        *is_optional = optional(p, index);
+    return s;
+}
+
+int reprise_extension(uint32_t index, struct reprise_extension *out)
+{
+    Pkg *p = extension_at(index);
+    if (!p || !out)
+        return 0;
+    int failed = p->state == 3;
+    out->path = p->path;
+    out->id = p->id;
+    out->name = manifest_text(p, 1);
+    out->description = manifest_text(p, 2);
+    out->version = manifest_text(p, 3);
+    out->author = manifest_text(p, 4);
+    out->note = manifest_text(p, 6);
+    out->category = p->manifest ? (uint8_t)p->manifest->category : 0;
+    out->stability = p->manifest ? (uint8_t)(p->manifest->flags & 3) : 0;
+    out->state = failed ? p->failure : RVX_RUNNING;
+    out->reserved = 0;
+    int library = failed && (p->failure == RVX_FAIL_NO_LIBRARY ||
+                             p->failure == RVX_FAIL_LIBRARY_SYMBOL);
+    out->library = library ? library_id(p, p->library, NULL) : NULL;
+    out->holder = failed && p->failure == RVX_FAIL_CONFLICT && p->holder
+                      ? manifest_text(p->holder, 1)
+                      : NULL;
+    out->live = p->live;
+    out->peak = p->peak;
+    return 1;
+}
+
+const char *reprise_extension_library(uint32_t index, uint32_t n, int *is_optional)
+{
+    return library_id(extension_at(index), n, is_optional);
+}
+
+uint32_t reprise_core_bytes(void)
+{
+    return rvx_core_bytes();
 }
 
 /* The exports of the libraries core (rvx-sdk/core.toml) and reprise
@@ -275,6 +373,17 @@ static int optional(const Pkg *p, unsigned index)
     return index >= (unsigned)(p->manifest->library_count - p->manifest->optional_count);
 }
 
+/* Whether an import from the manifest's library at `index` that found nothing
+ * may stay 0; a required one fails the package for that library. */
+static int unresolved(Pkg *p, unsigned index)
+{
+    if (optional(p, index))
+        return 1;
+    p->failure = RVX_FAIL_LIBRARY_SYMBOL;
+    p->library = (uint8_t)index;
+    return 0;
+}
+
 /* An import of the library core, which no manifest lists, never fails: an
  * export this core lacks stays 0. */
 static int resolve(Pkg *p, const struct symbol_import *imp, u32 *value)
@@ -291,7 +400,7 @@ static int resolve(Pkg *p, const struct symbol_import *imp, u32 *value)
                 *value = find_export(reprise_exports,
                                      sizeof reprise_exports / sizeof *reprise_exports,
                                      imp->symbol);
-                return *value || optional(p, i);
+                return *value || unresolved(p, i);
             }
             Pkg *lib = library(imp->library);
             if (lib && lib->state == 2) {
@@ -303,7 +412,7 @@ static int resolve(Pkg *p, const struct symbol_import *imp, u32 *value)
                     }
             }
             *value = 0;
-            return optional(p, i);
+            return unresolved(p, i);
         }
         while (*s++) {
         }
@@ -352,8 +461,12 @@ static int link_module(Pkg *p, u32 index, const struct module_header *h, File *f
     m->size = code + h->bss;
     m->text = h->text;
     m->image = osos_import_alloc(m->size + bytes);
-    if (!m->image)
+    if (!m->image) {
+        p->failure = RVX_FAIL_NO_MEMORY;
         return 0;
+    }
+    m->image_bytes = m->size + bytes;
+    rvx_count_alloc(p, m->image_bytes);
     if (!rvx_read_exact(p, file, m->image, code))
         return 0;
     u32 offsets[32], previous = 0;
@@ -391,6 +504,7 @@ static int link_module(Pkg *p, u32 index, const struct module_header *h, File *f
     cfw_rvx_sync(m->image, m->image + code);
     typedef const struct rvx_descriptor *(*entry_fn)(Pkg *);
     const struct rvx_descriptor *d = ((entry_fn)(m->image + h->entry))(p);
+    p->failure = RVX_RUNNING; /* what the entry tried and carried on without */
     if (!d)
         return index != 0 || p->manifest->category == 5;
     if (!within(m, d, 1, sizeof *d) || d->size != sizeof *d ||
@@ -412,7 +526,7 @@ static int link_module(Pkg *p, u32 index, const struct module_header *h, File *f
         return 0;
     m->desc = d;
     for (u32 i = 0; i < d->count; i++)
-        if (rvx_bind(p, d->hooks + i) != OK)
+        if (rvx_bind_reason(p, d->hooks + i) != OK)
             return 0;
     return 1;
 }
@@ -429,8 +543,10 @@ static void release(Pkg *p, struct rvx_module *m)
     rvx_forget_colors(p, m->image, m->size);
     rvx_forget_provider(p, m->image, m->size);
     rvx_forget_reload(p, m->image, m->size);
+    rvx_count_free(p, m->image_bytes);
     osos_import_free(m->image);
     m->image = NULL;
+    m->image_bytes = 0;
     m->desc = NULL;
     m->exports = NULL;
     m->export_count = 0;
@@ -500,6 +616,8 @@ static int start(Pkg *p)
     if (p->state)
         return p->state == 2;
     p->state = 1;
+    p->failure = RVX_RUNNING;
+    p->holder = NULL;
     const char *folder = p->strings + p->manifest->content;
     for (unsigned j = 0; j < p->manifest->content_count; j++) {
         for (Pkg *other = rvx_packages; other; other = other->next) {
@@ -507,8 +625,11 @@ static int start(Pkg *p)
                 continue;
             const char *name = other->strings + other->manifest->content;
             for (unsigned n = 0; n < other->manifest->content_count; n++) {
-                if (cfw_string_equal(folder, name))
+                if (cfw_string_equal(folder, name)) {
+                    p->failure = RVX_FAIL_CONFLICT;
+                    p->holder = other;
                     goto failed;
+                }
                 while (*name++) {
                 }
             }
@@ -520,8 +641,11 @@ static int start(Pkg *p)
     for (u32 i = 0; i < p->manifest->library_count; i++) {
         u32 hash = rvx_hash(s);
         Pkg *lib = library(hash);
-        if (hash != REPRISE_LIBRARY_HASH && (!lib || !start(lib)) && !optional(p, i))
+        if (hash != REPRISE_LIBRARY_HASH && (!lib || !start(lib)) && !optional(p, i)) {
+            p->failure = RVX_FAIL_NO_LIBRARY;
+            p->library = (uint8_t)i;
             goto failed;
+        }
         while (*s++) {
         }
     }
@@ -536,6 +660,8 @@ static int start(Pkg *p)
         p->modules[0].desc->changed(0xffff);
     return 1;
 failed:
+    if (p->failure == RVX_RUNNING)
+        p->failure = RVX_FAIL_LOAD;
     for (u32 i = p->manifest->modules; i; i--)
         release(p, p->modules + i - 1);
     rvx_cleanup(p);
@@ -551,29 +677,47 @@ void cfw_rvx_boot(void)
     scanned = 1;
     scan(&rvx_packages, "/Reprise/Extensions");
     scan(&rvx_packages, "/Revola/Extensions");
+    Pkg **rejected = &rvx_rejected;
     for (Pkg **link = &rvx_packages; *link;) {
         Pkg *p = *link;
         struct osos_path path;
         osos_path_init(&path, p->path);
         void *f;
-        int ok = 0;
+        int failure = RVX_FAIL_UNREADABLE;
         if (!osos_file_open(&path, 1, &f)) {
-            ok = inspect(p, f);
+            failure = inspect(p, f);
             osos_file_close(f);
         }
-        for (Pkg *prior = rvx_packages; ok && prior != p; prior = prior->next)
+        for (Pkg *prior = rvx_packages; !failure && prior != p; prior = prior->next)
             if (cfw_string_equal(prior->id, p->id))
-                ok = 0;
-        if (ok)
+                failure = RVX_FAIL_DUPLICATE;
+        if (!failure) {
             link = &p->next;
-        else {
-            *link = p->next;
-            if (p->manifest)
-                osos_import_free(p->manifest);
-            if (p->modules)
-                osos_import_free(p->modules);
-            osos_import_free(p);
+            continue;
         }
+        /* A rejected file keeps its record, without the manifest, to name
+         * the file and why it was refused; the record counts to the core. */
+        *link = p->next;
+        if (p->manifest)
+            osos_import_free(p->manifest);
+        if (p->modules)
+            osos_import_free(p->modules);
+        u32 record = sizeof *p + 1;
+        for (const char *c = p->path; *c; c++)
+            record++;
+        p->live = p->peak = 0;
+        rvx_count_alloc(NULL, record);
+        p->manifest = NULL;
+        p->modules = NULL;
+        p->sites = NULL;
+        p->records = NULL;
+        p->strings = NULL;
+        p->catalog = NULL;
+        p->failure = (uint8_t)failure;
+        p->state = 3;
+        p->next = NULL;
+        *rejected = p;
+        rejected = &p->next;
     }
     for (Pkg *p = rvx_packages; p; p = p->next)
         start(p);

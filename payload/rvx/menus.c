@@ -84,6 +84,7 @@ static void install(Pkg *p, const struct menu_entry *e, u32 id)
     struct installed *i = osos_import_alloc(sizeof *i);
     if (!i)
         return;
+    rvx_count_alloc(p, sizeof *i);
     menu_mask |= e->menus;
     i->pkg = p;
     i->entry = e;
@@ -814,6 +815,7 @@ static void host_rows(void *list, u32 table, u32 item, u32 metadata)
             uint8_t *copy = prototype ? osos_import_alloc(ROW_BYTES) : NULL;
             if (!copy)
                 continue;
+            rvx_count_alloc(i->pkg, ROW_BYTES);
             for (unsigned j = 0; j < ROW_BYTES; j++)
                 copy[j] = prototype[j];
             u32 *words = (void *)copy;
@@ -856,6 +858,7 @@ void cfw_rvx_menu_row(void *list, u32 table, u32 item, const void *row, u32 byte
             uint8_t *copy = osos_import_alloc(size);
             if (!copy)
                 continue;
+            rvx_count_alloc(i->pkg, size);
             for (unsigned j = 0; j < size; j++)
                 copy[j] = ((const uint8_t *)prototype)[j];
             u32 *words = (void *)copy;

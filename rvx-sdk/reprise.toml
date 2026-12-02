@@ -8,4 +8,8 @@ name = "RepriseOS"
 category = "library"
 exports = [
     "reprise_legacy_preference",
+    "reprise_extension_count",
+    "reprise_extension",
+    "reprise_extension_library",
+    "reprise_core_bytes",
 ]

@@ -185,8 +185,24 @@ static int grow(void *volatile *slot, u32 bytes)
     return available;
 }
 
-/* Core hooks have no owning extension and use only named sites. */
-static int bind_hook(Pkg *p, const struct rvx_hook *h)
+/* The package other than `p` whose binding holds raw site `id`, or NULL. */
+static Pkg *raw_holder(Pkg *p, u32 id)
+{
+    unsigned index = id - 0xffffff00u;
+    if (id < 0xffffff00u || !p || index >= p->manifest->sites)
+        return NULL;
+    for (unsigned i = NAMED; i < SLOTS; i++) {
+        struct chain *c = rvx_chains[i];
+        if (c && c->head && c->address == p->sites[index].address && c->head->pkg != p)
+            return c->head->pkg;
+    }
+    return NULL;
+}
+
+/* Core hooks have no owning extension and use only named sites. A refusal
+ * sets *failure, when given, to RVX_FAIL_CONFLICT with the extension holding
+ * the site in *holder (NULL for the core) or to RVX_FAIL_SITE_MISMATCH. */
+static int bind_hook(Pkg *p, const struct rvx_hook *h, int *failure, Pkg **holder)
 {
     if (!h || h->reserved || h->mode > 1)
         return BAD_ARGUMENT;
@@ -194,8 +210,14 @@ retry:;
     struct site s;
     u32 irq = cfw_rvx_lock();
     int slot = locate(p, h->site, &s), result = BAD_SITE;
-    if (slot < 0)
+    if (slot < 0) {
+        Pkg *other = raw_holder(p, h->site);
+        if (other && failure) {
+            *failure = RVX_FAIL_CONFLICT;
+            *holder = other;
+        }
         goto done;
+    }
     result = BAD_ARGUMENT;
     if (s.kind == WORD ? !h->mode : (p && !owned(p, h->value)))
         goto done;
@@ -213,6 +235,10 @@ retry:;
             goto done;
         }
         if (!s.chain || h->mode || b->mode) {
+            if (failure && b->pkg != p) {
+                *failure = RVX_FAIL_CONFLICT;
+                *holder = b->pkg;
+            }
             result = CONFLICT;
             goto done;
         }
@@ -240,6 +266,8 @@ retry:;
     }
     int first = !c->head;
     if (first && !prepare(c, &s, slot, h->value)) {
+        if (failure)
+            *failure = RVX_FAIL_SITE_MISMATCH;
         result = CONFLICT;
         goto done;
     }
@@ -253,14 +281,28 @@ done:
     return result;
 }
 
+int rvx_bind_reason(Pkg *p, const struct rvx_hook *h)
+{
+    int failure = RVX_RUNNING;
+    Pkg *holder = NULL;
+    int status = p ? bind_hook(p, h, &failure, &holder) : BAD_ARGUMENT;
+    if (status == NO_MEMORY)
+        failure = RVX_FAIL_NO_MEMORY;
+    if (status != OK && failure != RVX_RUNNING) {
+        p->failure = (uint8_t)failure;
+        p->holder = holder;
+    }
+    return status;
+}
+
 int rvx_bind(Pkg *p, const struct rvx_hook *h)
 {
-    return p ? bind_hook(p, h) : BAD_ARGUMENT;
+    return p ? bind_hook(p, h, NULL, NULL) : BAD_ARGUMENT;
 }
 
 void rvx_bind_core(const struct rvx_hook *h)
 {
-    bind_hook(NULL, h);
+    bind_hook(NULL, h, NULL, NULL);
 }
 
 static void remove_binding(struct chain *c, struct binding **it)

@@ -339,6 +339,7 @@ void rvx_clear_bitmaps(struct frame *f)
         struct cached_bitmap *b = f->bitmaps;
         f->bitmaps = b->next;
         rvx_free(f->ctx.self, b->data);
+        rvx_count_free(f->ctx.self, sizeof *b);
         osos_import_free(b);
     }
 }
@@ -367,6 +368,7 @@ const void *rvx_frame_bitmap(struct frame *f, const struct bitmap *bitmap, u32 *
         rvx_free(f->ctx.self, data);
         return NULL;
     }
+    rvx_count_alloc(f->ctx.self, sizeof *b);
     b->size = bytes;
     if (size)
         *size = bytes;

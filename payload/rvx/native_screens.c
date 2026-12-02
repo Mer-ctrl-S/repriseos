@@ -65,6 +65,7 @@ int rvx_prepare_native(struct frame *f, u32 *screen_id, u32 *layout_id)
         s = osos_import_alloc(sizeof(*s) + length + 1);
         if (!s)
             return 0;
+        rvx_count_alloc(f->ctx.self, sizeof(*s) + length + 1);
         for (unsigned i = 0; i <= length; i++)
             s->name[i] = name[i];
         s->owner = f->ctx.self;
@@ -73,6 +74,7 @@ int rvx_prepare_native(struct frame *f, u32 *screen_id, u32 *layout_id)
         s->ids = core_clone_ids(d);
         s->id = core_resource_take(s->ids);
         if (!s->id) {
+            rvx_count_free(f->ctx.self, sizeof(*s) + length + 1);
             osos_import_free(s);
             return 0;
         }

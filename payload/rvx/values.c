@@ -42,6 +42,7 @@ static struct rvx_value *value(Pkg *p, uint16_t key)
     unsigned capacity = header[1] < sizeof(int32_t) ? sizeof(int32_t) : header[1];
     v = osos_import_alloc(offsetof(struct rvx_value, data) + capacity);
     if (v) {
+        rvx_count_alloc(p, offsetof(struct rvx_value, data) + capacity);
         v->key = key;
         v->capacity = capacity;
         v->type = header[0];
@@ -79,6 +80,7 @@ int rvx_write_setting(Pkg *p, uint16_t key, uint8_t type, const void *data, u32 
             osos_import_alloc(offsetof(struct rvx_value, data) + n);
         if (!larger)
             return NO_MEMORY;
+        rvx_count_alloc(p, offsetof(struct rvx_value, data) + n);
         larger->key = key;
         larger->capacity = n;
         struct rvx_value **link = &p->settings;
@@ -86,6 +88,7 @@ int rvx_write_setting(Pkg *p, uint16_t key, uint8_t type, const void *data, u32 
             link = &(*link)->next;
         larger->next = v->next;
         *link = larger;
+        rvx_count_free(p, offsetof(struct rvx_value, data) + v->capacity);
         osos_import_free(v);
         v = larger;
     }
@@ -196,6 +199,7 @@ void cfw_rvx_reset(void)
             filename(v->key, name);
             rvx_file_delete(p, name);
             p->settings = v->next;
+            rvx_count_free(p, offsetof(struct rvx_value, data) + v->capacity);
             osos_import_free(v);
         }
     }
