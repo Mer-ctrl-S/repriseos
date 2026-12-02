@@ -735,7 +735,7 @@ fn mac_format_error_reaches_the_caller_and_preserves_diagnostics() {
     diagnostics::log_storage(&diagnostics, &mut |s| logs.push(s)).unwrap();
     assert_eq!(
         logs.last().unwrap(),
-        "Layout validation: Apple Partition Map detected (check 27, partition 0)"
+        "Layout validation: Apple Partition Map detected; the HFS+ volume is checked instead (check 27, partition 0)"
     );
 }
 
