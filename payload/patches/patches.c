@@ -48,3 +48,11 @@ PATCH_POINTER_PAIR(OSOS_MOVIE_MENU_SLOT, OSOS_MOVIE_SECONDARY_MENU_SLOT,
                    OSOS_LIST_NO_CONTEXT_MENU, cfw_movie_menu);
 PATCH_POINTER_PAIR(OSOS_TV_EPISODE_MENU_SLOT, OSOS_TV_EPISODE_SECONDARY_MENU_SLOT,
                    OSOS_LIST_NO_CONTEXT_MENU, cfw_tv_episode_menu);
+
+/* The reflection row starts with a uint16_t width and skips an empty row.
+ * Count down directly. Each subsequent pixel can reuse the row's 1.0 stack
+ * constant and still passes through Apple's blend call. */
+PATCH_WORD(OSOS_REFLECTION_PIXEL_ADVANCE, 0xe2470001, 0xe2577001); /* subs r7, r7, #1 */
+PATCH_WORD(OSOS_REFLECTION_PIXEL_ADVANCE + 4, 0xe1a07800,
+           0x1afffff8); /* bne pixel load */
+PATCH_WORD(OSOS_REFLECTION_PIXEL_ADVANCE + 8, 0xe1a07827, 0xea000001); /* b row end */

@@ -210,3 +210,4 @@
     {0x7272a8e1, 0x08173924, 0xe92d4010, ENTRY, 1, 1, 0}, /* TrackSession_Complete_entry */
     {0xa3e04931, 0x08172420, 0xe92d4038, ENTRY, 1, 2, 0}, /* MediaPlayer_Notify_entry */
     {0x0afc5806, 0x08172894, 0xe92d4070, ENTRY, 1, 2, 0}, /* MediaPlayer_Event_entry */
+    {0x7aba078c, 0x0826a9a4, 0x0000ffff, WORD, 0, 0, 0}, /* ArtworkReflection_Background_word */

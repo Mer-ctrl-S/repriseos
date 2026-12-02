@@ -215,3 +215,4 @@
 #define RV_SITE_TrackSession_Complete_entry 0x7272a8e1
 #define RV_SITE_MediaPlayer_Notify_entry 0xa3e04931
 #define RV_SITE_MediaPlayer_Event_entry 0x0afc5806
+#define RV_SITE_ArtworkReflection_Background_word 0x7aba078c
