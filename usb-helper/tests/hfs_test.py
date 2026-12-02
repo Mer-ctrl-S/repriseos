@@ -1018,16 +1018,27 @@ extern struct storage_result test_storage;
         with MountedVolume(self, self.disk) as mount:
             self.assertFalse((mount / "Reprise").exists())
 
-    def test_reused_catalog_node_ids_are_refused(self):
+    def test_batch_allocates_unused_catalog_ids_when_ids_are_reused(self):
+        with MountedVolume(self, self.disk) as mount:
+            occupied = (mount / "notes.txt").stat().st_ino
         disk = bytearray(self.base)
         header = disk.index(b"H+\x00\x04")
         disk[header + 6] |= 0x10
+        struct.pack_into(">I", disk, header + 64, occupied)
         self.disk.write_bytes(disk)
-        self.assertEqual(
-            self.helper("install", [("/Reprise/a.bin", b"a")]),
-            ["rc=-324 existing=0 free=0"],
-        )
-        self.assertEqual(self.disk.read_bytes(), disk)
+
+        files = [("/Reprise/a.bin", b"a"), ("/Reprise/b.bin", b"b")]
+        self.assertEqual(self.helper("batch", files), [f"rc=0 {p}" for p, _ in files])
+        with MountedVolume(self, self.disk) as mount:
+            original = mount / "notes.txt"
+            self.assertEqual(original.stat().st_ino, occupied)
+            self.assertEqual(original.read_bytes(), self.library["/notes.txt"])
+            ids = {occupied, (mount / "Reprise").stat().st_ino}
+            for path, data in files:
+                target = mount / path.lstrip("/")
+                self.assertEqual(target.read_bytes(), data)
+                ids.add(target.stat().st_ino)
+            self.assertEqual(len(ids), 4)
 
     def test_disk_without_hfs_is_left_to_the_fat_checks(self):
         self.disk.write_bytes(bytes(len(self.base)))

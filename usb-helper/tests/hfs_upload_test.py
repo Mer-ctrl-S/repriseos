@@ -132,6 +132,8 @@ static void test_catalog_compare_type(void)
     uint8_t *node = media + 4 * vol.block_size;
     node[8] = 1;
     w16(node + 10, 3);
+    w16(node + 14, 1);
+    w32(node + 16, 1);
     w32(node + 20, 1);
     w32(node + 24, 1);
     w32(node + 28, 1);
@@ -142,6 +144,13 @@ static void test_catalog_compare_type(void)
         node[51] = value;
         assert(catalog_header() == 0);
     }
+}
+
+static int plan_path(const char *path, bool create)
+{
+    next_cnid = u32(header + 64);
+    cnids_reused = (u32(header + 4) & CNIDS_REUSED) != 0;
+    return walk_path(path, create, false, NULL);
 }
 
 static void test_catalog_ids(void)
@@ -259,7 +268,7 @@ static void test_volume_attributes(void)
 
 int main(void)
 {
-    disk.bytes = sizeof(media);
+    disk = (struct hfs_disk){read_disk, NULL, sizeof(media)};
     test_journal();
     test_catalog_compare_type();
     test_catalog_ids();

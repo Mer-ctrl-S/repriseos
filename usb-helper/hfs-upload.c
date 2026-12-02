@@ -20,6 +20,38 @@
 #define ATTRIBUTES 352
 #define ROOT_FOLDER 2
 #define MAX_COMPONENTS 96
+#define FIRST_USER_CNID 16u
+#define CNIDS_REUSED (1u << 12)
+
+/* On-wire result codes decoded by reprise-device. */
+enum hfs_upload_error {
+    PARTITION_MAP = -330,
+    VOL_FORMAT = -331,
+    VOL_INCONSISTENT = -332,
+    VOL_GEOMETRY = -333,
+    VOL_READ = -334,
+    ALT_READ = -335,
+    ALT_MISMATCH = -336,
+    VOL_PROTECTED = -337,
+    VOL_FREE_BLOCKS = -338,
+    JOURNAL_INFO = -339,
+    JOURNAL_LOCATION = -340,
+    JOURNAL_BOUNDS = -341,
+    JOURNAL_READ = -342,
+    JOURNAL_HEADER = -343,
+    JOURNAL_PENDING = -344,
+    CATALOG_EXTENTS = -345,
+    CATALOG_OVERFLOW = -346,
+    BITMAP_EXTENTS = -347,
+    BITMAP_OVERFLOW = -348,
+    BITMAP_SIZE = -349,
+    CATALOG_READ = -350,
+    CATALOG_FORMAT = -351,
+    CATALOG_GEOMETRY = -352,
+    CATALOG_LEAVES = -353,
+    ROOT_RECORD = -354,
+    ROOT_LEAF = -355,
+};
 
 static struct hfs_volume vol;
 static struct hfs_disk disk;
@@ -129,7 +161,7 @@ static bool fork_io(const uint8_t *fork, uint64_t pos, void *data, unsigned len,
                              write ? write_disk : read_disk) == HFS_OK;
 }
 
-static bool inline_fork(const uint8_t *fork)
+static int validate_fork(const uint8_t *fork, int invalid, int overflow)
 {
     uint64_t blocks = 0;
     bool ended = false;
@@ -138,34 +170,46 @@ static bool inline_fork(const uint8_t *fork)
         if (!n)
             ended = true;
         if (n && (ended || start >= vol.blocks || n > vol.blocks - start))
-            return false;
+            return invalid;
         blocks += n;
     }
-    return blocks == u32(fork + 12) && u64(fork) <= blocks * vol.block_size;
+    uint32_t total = u32(fork + 12);
+    if (blocks > total || total > vol.blocks ||
+        u64(fork) > (uint64_t)total * vol.block_size)
+        return invalid;
+    if (blocks < total)
+        return ended ? invalid : overflow;
+    return 0;
 }
 
-static bool journal_clean(void)
+static bool inline_fork(const uint8_t *fork)
+{
+    return validate_fork(fork, UNSUPPORTED, UNSUPPORTED) == 0;
+}
+
+static int check_journal(void)
 {
     if (!(u32(header + 4) & (1u << 13)))
-        return true;
+        return 0;
     uint32_t jib = u32(header + 12);
     uint8_t b[64];
     if (jib >= vol.blocks ||
-        !read_disk(NULL, vol.offset + (uint64_t)jib * vol.block_size, b, 52) ||
-        (u32(b) != 1 && u32(b) != 5))
-        return false;
+        !read_disk(NULL, vol.offset + (uint64_t)jib * vol.block_size, b, 52))
+        return JOURNAL_INFO;
     uint32_t flags = u32(b);
+    if (!(flags & 1) || (flags & 2))
+        return JOURNAL_LOCATION;
     uint64_t off = u64(b + 36), n = u64(b + 44);
     if (n < 512 || off > vol.bytes || n > vol.bytes - off)
-        return false;
+        return JOURNAL_BOUNDS;
     /* TN1150: kJIJournalNeedInitMask means there are no valid transactions. */
     if (flags & 4)
-        return true;
+        return 0;
     if (!read_disk(NULL, vol.offset + off, b, 48))
-        return false;
+        return JOURNAL_READ;
     bool little = !memcmp(b, "xLNJ\x78\x56\x34\x12", 8);
-    if ((!little && memcmp(b, "JNLx\x12\x34\x56\x78", 8)) || memcmp(b + 8, b + 16, 8))
-        return false;
+    if (!little && memcmp(b, "JNLx\x12\x34\x56\x78", 8))
+        return JOURNAL_HEADER;
     uint8_t normalized[48];
     memcpy(normalized, b, sizeof(normalized));
     if (little) {
@@ -181,8 +225,10 @@ static bool journal_clean(void)
     memset(b + 36, 0, 4);
     for (unsigned i = 0; i < 44; ++i)
         checksum = (checksum << 8) ^ (checksum + b[i]);
-    return ~checksum == u32(normalized + 36) && u64(normalized + 24) == n &&
-           header_size >= 512 && cursor >= header_size && cursor <= n;
+    if (~checksum != u32(normalized + 36) || u64(normalized + 24) != n ||
+        header_size < 512 || cursor < header_size || cursor > n)
+        return JOURNAL_HEADER;
+    return memcmp(b + 8, b + 16, 8) ? JOURNAL_PENDING : 0;
 }
 
 static unsigned rec_off(const uint8_t *node, unsigned i)
@@ -195,47 +241,76 @@ static bool catalog_node(const uint8_t *fork, uint32_t id, uint8_t *buf)
     return fork_io(fork, (uint64_t)id * node_size, buf, node_size, false);
 }
 
-static bool catalog_header(void)
+static int catalog_header(void)
 {
     uint8_t b[120];
     if (!fork_io(tree_fork, 0, b, sizeof(b), false))
-        return false;
+        return CATALOG_READ;
     node_size = u16(b + 32);
     original_nodes = u32(b + 36);
     old_first = u32(b + 24);
     old_last = u32(b + 28);
     old_count = u32(b + 20);
-    return b[8] == 1 && u16(b + 10) == 3 &&
-           (tree_fork != header + CATALOG || b[51] == 0xcf) && (u32(b + 52) & 6) == 6 &&
-           node_size >= 4096 && node_size <= NODE_LIMIT &&
-           !(node_size & (node_size - 1)) && old_first && old_last &&
-           old_first < original_nodes && old_last < original_nodes &&
-           (uint64_t)original_nodes * node_size == u64(tree_fork);
+    if (b[8] != 1 || u16(b + 10) != 3 || (u32(b + 52) & 6) != 6)
+        return CATALOG_FORMAT;
+    if (node_size < 4096 || node_size > NODE_LIMIT || (node_size & (node_size - 1)) ||
+        (uint64_t)original_nodes * node_size != u64(tree_fork))
+        return CATALOG_GEOMETRY;
+    if (!old_first || !old_last || old_first >= original_nodes ||
+        old_last >= original_nodes)
+        return CATALOG_LEAVES;
+    return 0;
 }
 
 int hfs_upload_mount(uint64_t sectors, uint64_t *start, uint64_t *end,
                      uint64_t *free_bytes)
 {
     disk = (struct hfs_disk){read_disk, NULL, sectors * 512};
-    enum hfs_result opened = hfs_open(&vol, &disk);
-    if (opened == HFS_NOT_FOUND)
+    switch (hfs_open(&vol, &disk)) {
+    case HFS_NOT_FOUND:
         return HFS_UPLOAD_NOT_FOUND;
-    if (opened == HFS_NOT_UNMOUNTED)
+    case HFS_OK:
+        break;
+    case HFS_NOT_UNMOUNTED:
         return NOT_UNMOUNTED;
-    if (opened != HFS_OK || vol.block_size > (1u << 30) || vol.bytes < 2048 ||
-        vol.bytes - (uint64_t)vol.blocks * vol.block_size >= vol.block_size ||
-        !read_disk(NULL, vol.offset + 1024, header, 512))
-        return UNSUPPORTED;
-    /* A zeroed alternate is what a publish cut short leaves. */
+    case HFS_VOLUME_INCONSISTENT:
+        return VOL_INCONSISTENT;
+    case HFS_VOLUME_FORMAT:
+        return VOL_FORMAT;
+    case HFS_VOLUME_GEOMETRY:
+        return VOL_GEOMETRY;
+    case HFS_VOLUME_READ:
+        return VOL_READ;
+    default:
+        return PARTITION_MAP;
+    }
+    if (vol.block_size > (1u << 30) || vol.bytes < 2048 ||
+        vol.bytes - (uint64_t)vol.blocks * vol.block_size >= vol.block_size)
+        return VOL_GEOMETRY;
+    if (!read_disk(NULL, vol.offset + 1024, header, sizeof(header)))
+        return VOL_READ;
     uint8_t alt[512];
-    if (!read_disk(NULL, vol.offset + vol.bytes - 1024, alt, 512) ||
-        ((memcmp(alt, header, 4) || memcmp(alt + 40, header + 40, 8)) &&
-         (alt[0] || memcmp(alt, alt + 1, sizeof(alt) - 1))) ||
-        (u32(header + 4) & ((1u << 7) | (1u << 12) | (1u << 15) | (1u << 30))) ||
-        !journal_clean() || u32(header + 48) > vol.blocks ||
-        !inline_fork(header + CATALOG) || !inline_fork(header + BITMAP) ||
-        u64(header + BITMAP) < ((uint64_t)vol.blocks + 7) / 8 || !catalog_header())
-        return UNSUPPORTED;
+    if (!read_disk(NULL, vol.offset + vol.bytes - 1024, alt, sizeof(alt)))
+        return ALT_READ;
+    /* An interrupted publish can leave the alternate header zeroed. */
+    if ((memcmp(alt, header, 4) || memcmp(alt + 40, header + 40, 8)) &&
+        (alt[0] || memcmp(alt, alt + 1, sizeof(alt) - 1)))
+        return ALT_MISMATCH;
+    if (u32(header + 4) & ((1u << 15) | (1u << 30)))
+        return VOL_PROTECTED;
+    if (u32(header + 48) > vol.blocks)
+        return VOL_FREE_BLOCKS;
+    int rc = check_journal();
+    if (!rc)
+        rc = validate_fork(header + CATALOG, CATALOG_EXTENTS, CATALOG_OVERFLOW);
+    if (!rc)
+        rc = validate_fork(header + BITMAP, BITMAP_EXTENTS, BITMAP_OVERFLOW);
+    if (!rc && u64(header + BITMAP) < ((uint64_t)vol.blocks + 7) / 8)
+        return BITMAP_SIZE;
+    if (!rc)
+        rc = catalog_header();
+    if (rc)
+        return rc;
     *start = vol.offset / 512;
     *end = *start + vol.bytes / 512;
     *free_bytes = (uint64_t)u32(header + 48) * vol.block_size;
@@ -266,6 +341,7 @@ static unsigned created_count, names_used;
 static char path_buf[192];
 static unsigned path_count;
 static uint32_t next_cnid;
+static bool cnids_reused;
 
 typedef int (*leaf_visit)(const uint8_t *, unsigned, void *);
 
@@ -301,13 +377,88 @@ static int visit_leaves(leaf_visit visit, void *arg)
     return seen == old_count && previous == old_last ? 0 : UNSUPPORTED;
 }
 
+/* With reused IDs, nextCatalogID is only a hint. Check a window at a time
+ * against file and folder IDs, including files without a thread record. */
+struct cnid_window {
+    uint32_t first;
+    uint8_t used[512];
+};
+
+static void mark_cnid(struct cnid_window *w, uint32_t id)
+{
+    uint32_t index = id - w->first;
+    if (id >= w->first && index < sizeof(w->used) * 8)
+        w->used[index / 8] |= 1u << (index % 8);
+}
+
+static int collect_cnid(const uint8_t *rec, unsigned size, void *arg)
+{
+    unsigned key = 2 + u16(rec);
+    switch (u16(rec + key)) {
+    case 1:
+    case 2:
+        if (size - key < 12)
+            return UNSUPPORTED;
+        mark_cnid(arg, u32(rec + key + 8));
+        break;
+    case 3:
+    case 4:
+        mark_cnid(arg, u32(rec + 2));
+        break;
+    default:
+        return UNSUPPORTED;
+    }
+    return 0;
+}
+
+static void advance_cnid(void)
+{
+    if (++next_cnid == 0) {
+        next_cnid = FIRST_USER_CNID;
+        cnids_reused = true;
+    }
+}
+
+static int allocate_cnid(uint32_t *id)
+{
+    if (next_cnid < FIRST_USER_CNID)
+        return UNSUPPORTED;
+    if (!cnids_reused) {
+        *id = next_cnid;
+        advance_cnid();
+        return 0;
+    }
+    uint32_t first = next_cnid;
+    do {
+        struct cnid_window w = {.first = next_cnid};
+        int rc = visit_leaves(collect_cnid, &w);
+        if (rc)
+            return rc;
+        for (unsigned i = 0; i < created_count; ++i)
+            mark_cnid(&w, created[i].id);
+        for (unsigned i = 0; i < path_count; ++i)
+            mark_cnid(&w, path_items[i].id);
+        for (unsigned i = 0; i < sizeof(w.used) * 8; ++i) {
+            uint32_t candidate = next_cnid;
+            advance_cnid();
+            if (!(w.used[i / 8] & (1u << (i % 8)))) {
+                *id = candidate;
+                return 0;
+            }
+            if (next_cnid == FIRST_USER_CNID || next_cnid == first)
+                break;
+        }
+    } while (next_cnid != first);
+    return NO_SPACE;
+}
+
 /* A catalog lookup: 1 when found, 0 when missing, otherwise an error code. */
 static int found(enum hfs_result rc)
 {
     return rc == HFS_OK          ? 1
            : rc == HFS_NOT_FOUND ? 0
-           : rc == HFS_IO        ? BAD_IO
-                                 : UNSUPPORTED;
+           : rc == HFS_IO        ? ROOT_LEAF
+                                 : ROOT_RECORD;
 }
 
 /* Walk an absolute path into path_items, the last component a file or, with
@@ -355,12 +506,14 @@ static int walk_path(const char *path, bool create, bool folder, const uint8_t *
             return UNSUPPORTED;
         if (!type && !create)
             return 0;
-        if (!type && (next_cnid < 16 || next_cnid == UINT32_MAX))
-            return UNSUPPORTED;
+        if (!type) {
+            int rc = allocate_cnid(&id);
+            if (rc)
+                return rc;
+        }
         pending = c || !type;
         struct item *p = &path_items[path_count++];
-        *p = (struct item){parent, type ? id : next_cnid++, name, slash != NULL, !type,
-                           NULL};
+        *p = (struct item){parent, id, name, slash != NULL, !type, NULL};
         parent = p->id;
         if (!slash) {
             if (value)
@@ -526,6 +679,7 @@ int hfs_upload_plan(const char *path, uint32_t size, bool overwrite)
         start_allocation();
         removal_count = created_count = names_used = 0;
         next_cnid = u32(header + 64);
+        cnids_reused = (u32(header + 4) & CNIDS_REUSED) != 0;
     }
     if (staged_count == HFS_BATCH)
         return UNSUPPORTED;
@@ -952,6 +1106,8 @@ int hfs_upload_commit(void)
     int32_t files = 0, folders = 0;
     for (unsigned i = 0; i < created_count; ++i)
         ++*(created[i].folder ? &folders : &files);
+    if (cnids_reused)
+        w32(header + 4, u32(header + 4) | CNIDS_REUSED);
     rc = publish(files, folders);
     staged_count = created_count = 0;
     return rc;
@@ -980,7 +1136,7 @@ static int publish(int32_t files, int32_t folders)
         !transfer(vol.offset + vol.bytes - 1024, header, 512, true) || ata_flush())
         return BAD_IO;
     if (!read_disk(NULL, vol.offset + 1024, check, sizeof(check)) ||
-        memcmp(check, header, 512) || !catalog_header())
+        memcmp(check, header, 512) || catalog_header())
         return BAD_IO;
     return 0;
 }
@@ -993,6 +1149,7 @@ static int publish(int32_t files, int32_t folders)
  * pass empties it (if_empty); the root folder is entry 0 and always stays. */
 #define REMOVE_LIMIT 8192
 #define REMOVE_SLOTS 16384
+
 struct removal {
     uint32_t id, parent, children, folders, valence;
     bool folder, keep, pinned, attributes, if_empty;
@@ -1190,7 +1347,7 @@ static bool select_tree(uint8_t *fork, uint8_t *fresh)
 {
     tree_fork = fork;
     tree_fresh = fresh;
-    return catalog_header();
+    return catalog_header() == 0;
 }
 
 /* Rebuild the attributes file without the removed entries' records. */
