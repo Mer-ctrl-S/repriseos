@@ -1,6 +1,6 @@
 # eApp SDK
 
-An app is a flat image that Apple's eApp host, the runtime behind the iPod games from iTunes, loads into a 1 MiB mapping and drives with a frame loop. A package is that image, a `Manifest.plist` and a 55 x 55 icon in one folder. The Homebrew extension lists packages from `/Reprise/Games/<id>/` and `/Reprise/Apps/<id>/` under Extras and lets the host load them without an Apple signature. The image reaches the host only through its import list, so the same package runs from `iPod_Control/games_RO/<id>/` on any 2.0.5 firmware that skips the game signature check.
+The SDK for games and apps that run on an iPod Classic under RepriseOS. An app is a flat image of at most 1 MiB. The host calls its `frame` callback once per frame. A package is that image, a `Manifest.plist` and a 55 x 55 icon in one folder. The Homebrew extension lists packages from `/Reprise/Games/<id>/` and `/Reprise/Apps/<id>/` under Extras.
 
 | Page | Contents |
 |---|---|
@@ -21,7 +21,7 @@ Adapted from the [RepriseOS game SDK](https://github.com/lgreitis/osos-lab/tree/
 
 ## A first app
 
-`main.c` defines `eapp_application`, the callbacks of [Input](input.md). `frame` gets the RGB565 buffer to draw into, shown when the call returns.
+`main.c` defines `eapp_application`, the struct that names the app's callbacks. [Input](input.md) lists them. `frame` receives the RGB565 buffer to draw into. The host shows the buffer when `frame` returns.
 
 ```c
 #include "eapp.h"
@@ -49,7 +49,7 @@ const struct eapp eapp_application = {
 ```make
 ID := hello
 NAME := Hello
-KIND := game          # game for /Reprise/Games/, app for /Reprise/Apps/
+KIND := game          # game or app: the root that eapp-pack --zip uses
 SOURCES := main.c
 ICON := icon.png
 include $(SDK)/eapp.mk
@@ -65,7 +65,7 @@ make SDK=/path/to/eapp-sdk
 
 | Example | Shows |
 |---|---|
-| `hello` | Text, a picture, a sound built by `tone.py`, a name per language, the clock, device and music player values, the backlight by wheel, dimming while Center is held, one measured `eapp_sleep_ms(500)` |
+| `hello` | Text, a picture, a generated sound, a name per language, the clock, device and music values, backlight control |
 | `cube` | A turning cube with the depth test, `glGetString` and `GL_DEPTH_BITS` |
 | `library` | Artists, playlists and tracks with the highlighted cover, playing from a track on, the photos, the player list |
 | `module` | Two effects, each a module that calls the image's drawing and reads its frame count; Center frees one and loads the other |

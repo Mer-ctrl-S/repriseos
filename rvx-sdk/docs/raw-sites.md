@@ -1,22 +1,35 @@
 # Raw sites
 
-For code no core site covers, the manifest can declare its own sites. They are exclusive, checked against the firmware at load, and share a pool of eight. Ask for a core site when others could use it too. First-party extensions use core sites only.
+For code no core site covers, the manifest can declare its own sites. They are exclusive, checked against the firmware at load, and share a pool of eight. Ask for a core site when others could use it too.
 
 ```toml
 [[site]]
 name = "coverflow_clear"     # a label for the site
 address = 0x08123456         # the word to patch, from the pinned firmware
 kind = "call"                # call, vtable or word
-expected = 0xEB001234        # the word there now; the core refuses a mismatch
+expected = 0xEB001234        # the word there; the core refuses a mismatch
 argc = 2                     # register arguments, at most 4; 0 for word
 ```
 
-Bind the n-th declared site as `RV_RAW_SITE(n)` in a hook declaration. Stack arguments are not supported.
+Bind the n-th declared site as `RV_RAW_SITE(n)` in a hook declaration. `argc` is the number of Apple's register arguments the handler receives, from r0. Raw sites take register arguments only. [Hook sites](hook-sites.md) describes what each kind patches and where `next` arrives. To propose a shared site, see [Adding a named site](hook-sites.md#adding-a-named-site).
+
+## Checks
+
+| Binding a raw site checks |
+|---|
+| kind call, vtable or word; at most four register arguments, none for word |
+| a word-aligned address from `0x08000000` to below `0x08b3b1b0` |
+| an expected `BL` for a call site, and the expected word at the address |
+| an address apart from the named sites and the payload's own patches |
+| an address free of other extensions' raw sites |
+| a free hook vector in the core |
+
+A failed check returns `RV_BAD_SITE`. A word other than the expected one returns `RV_CONFLICT`.
 
 | Refusal in Settings > Extensions | Cause |
 |---|---|
-| Site mismatch | the address is outside the OSOS image below the heap, or does not hold the expected word |
-| Conflict | the address lies inside a core site, which is named, or another extension's raw site |
+| Site mismatch | the address is outside the OSOS image below the heap, or holds a word other than the expected one |
+| Conflict | the address lies inside a named core site or another extension's raw site |
 | No memory | the pool of eight is used up |
 
-A released site can be bound again once its last handler is unbound. See [Hook sites](hook-sites.md) for the core side.
+A released site can be bound again once its last handler is unbound.

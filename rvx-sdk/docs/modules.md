@@ -13,33 +13,37 @@ A module is one ELF, linked at 0 with `rvx.lds` and relocated into the Apple hea
 | `entries`, `entry_count` | `RV_ENTRIES(array)` |
 | `unload` | called before the hooks are unbound; may be NULL |
 | `setting_changed` | see [Settings](settings.md); may be NULL |
-| `service` | a table of the module's own functions for the extension's other modules and, for `main`, for other extensions; see Services below; may be NULL |
+| `service` | a table of the module's own functions for the extension's other modules and, for `main`, for other extensions; see [Services](#services); may be NULL |
 
 ## Versions
 
-`RV_API_MAJOR` and `RV_API_MINOR` in `rv_api.h` name the SDK. The manifest's `api` is the oldest core the extension runs on: the core leaves an extension asking for a newer minor off, and `rvx-pack` refuses one newer than the SDK it builds with, of another major, or older than the SDK's layout floor (2.1, `OLDEST_API` in `manifest.py`). Until the first release a minor may change a layout, and the core refuses an image packed with an SDK older than the last such change.
+`RV_API_MAJOR` and `RV_API_MINOR` in `rv_api.h` name the SDK. The manifest's `api` is the oldest core the extension runs on.
 
-The core's services are exports of the library `core`, which every build imports from without listing it. `core.toml` names each export with the API it appeared in. A call becomes an import that the core fills in by name when the module loads, so a module carries only the services it calls. An export newer than the manifest's `api` links weak, and a bare call to it does not compile: call it with `RV_OPTIONAL`, or test it and call it as `(rv_name)(...)`, as for an optional library below. A core without the export leaves the import NULL and loads the extension anyway.
+- A core older than the manifest's `api` leaves the extension off.
+- `rvx-pack` refuses an `api` newer than the SDK, of another major, or below 2.1.
+- Until the first release a minor may change a layout. The core refuses an image packed with an SDK older than the last such change.
+
+The core's services are exports of the library `core`. Every build imports from it without listing it. `core.toml` names each export with the API it appeared in. A module carries only the services it calls. An export newer than the manifest's `api` is an optional function: see [Optional functions](#optional-functions).
 
 ## Triggers
 
 | `trigger` in the manifest | Loaded | Unloaded |
 |---|---|---|
 | `always` | while the extension is enabled; only the first module, `main` | when the extension is disabled |
-| `screen` | when a push looks up one of the ids in its `screens` list | as soon as its last screen closes, unless `preload = "always"` |
+| `screen` | when a push looks up one of the ids in its `screens` list | when its last screen closes, unless `preload = "always"` |
 | `manual` | `rv_module_load` | on `rv_module_unload` once its last screen closes, unless `preload = "always"` |
 
 A non-main module's hooks and screens are bound when it loads and dropped when it unloads.
 
-On RepriseOS, `preload = "always"` loads a module with `main` and keeps it resident. An `optional` (default) or `never` module loads on its trigger. Reopening an unloaded screen immediately runs its module entry again with fresh static storage. Keep state that must survive closing the screen in `main` or in an extension setting.
+`preload = "always"` loads a module with `main` and keeps it resident. An `optional` (default) or `never` module loads on its trigger. Reopening an unloaded screen runs its module entry again with fresh static storage. Keep state that must survive closing the screen in `main` or in an extension setting.
 
 ## Services
 
-Modules share no symbols. A module exposes functions by pointing its descriptor's `service` at a table. `rv_module_service(self, module)` returns that pointer (module 0 is `main`), or NULL while the module is not loaded. A manual module can fetch `main`'s table in its entry; it stays valid while the extension is loaded. `rv_module_unload` keeps no count, so one module should own each load and unload pair.
+Each module's symbols are private. A module exposes functions by pointing its descriptor's `service` at a table. `rv_module_service(self, module)` returns that pointer, or NULL while the module is unloaded. Module 0 is `main`. A manual module can fetch `main`'s table in its entry. The table stays valid while the extension is loaded. `rv_module_unload` keeps no count. One module should own each load and unload pair.
 
-Between extensions, `rv_extension_service(id)` returns the `service` of the main module of the extension with manifest id `id` while it runs, or NULL. Call it on the UI task each time the table is needed. It is for a dependency the caller works without. An extension that cannot work without another lists it under `[libraries]` instead. The provider declares the table's struct and its manifest id in a header the caller includes.
+Between extensions, `rv_extension_service(id)` returns the `service` of the main module of the extension with manifest id `id` while it runs, or NULL. Call it on the UI task each time the table is needed. Use it for a dependency the caller works without. An extension that needs another to work lists it under `[libraries]`. The provider declares the table's struct and its manifest id in a header the caller includes.
 
-On extension unload, `main`'s `unload` callback runs first, while other modules are still loaded and can still be loaded. Then the other modules unload, highest manifest index first, and `main` last.
+On extension unload, `main`'s `unload` callback runs first. The other modules are loaded at that point and can be loaded. Then the other modules unload, highest manifest index first, and `main` last.
 
 ```c
 struct worker_service { int (*run)(const struct job *job); };
@@ -52,7 +56,17 @@ const struct worker_service *worker = rv_module_service(self, 1);
 
 ## Libraries
 
-A library is an extension whose functions other extensions call directly. Its manifest says `category = "library"` and lists the functions in `exports`. Each export name starts with the library's id and an underscore: `dsp_biquad` for `dsp`, with a `-` in the id written as `_`. The `rv_` prefix is the core's. A library has one module, no sites and no content folders. Its entry may return NULL. An extension that calls a library lists the library's id under `[libraries]`, as `required` or `optional`, at most four ids in all. `rv.mk` finds the library's directory under `LIBRARY_PATH` (`..` by default) and adds it to the include path. When the SDK holds `<id>.toml` beside `core.toml`, `rv.mk` reads the library from that file and adds no directory. A core that answers a library itself ships that file and the library's header in its SDK. An extension lists such a library under `optional`. `rv.mk` links the library's exports as 0 and tells `rvx-pack` which words are imports. The core starts the listed libraries before the extension and points every import at the export of the same name. Library code runs on whatever task calls it. A static inside the library is shared by every caller. This SDK declares `reprise` in `reprise.toml`. `reprise.h` declares its functions.
+A library is an extension whose functions other extensions call directly.
+
+- Its manifest says `category = "library"` and lists the functions in `exports`.
+- Each export name starts with the library's id and an underscore: `dsp_biquad` for `dsp`. A `-` in the id is written as `_`. The `rv_` prefix is the core's.
+- A library has one module, no sites and no content folders. Its entry may return NULL.
+- A caller lists the library's id under `[libraries]`, as `required` or `optional`. It lists at most four ids in all.
+- `rv.mk` finds the library's directory under `LIBRARY_PATH` (`..` by default) and adds it to the include path.
+- The core starts the listed libraries before the extension.
+- Library code runs on the task that calls it.
+- A static inside the library is shared by every caller.
+- A library has no Enabled setting.
 
 ```toml
 # dsp/manifest.toml
@@ -64,9 +78,18 @@ exports = ["dsp_biquad", "dsp_limiter_run"]
 required = ["dsp"]
 ```
 
-Declare the exports in the library's header without `RV_MODULE_CALL` and with the name in parentheses, `int32_t (example_double)(int32_t value);`: a call into a library is a long call through an address the core fills in, and the parentheses keep the guard below out of the declaration. Imports resolve by name alone. An extension whose library is missing shows "Needs dsp" in Settings > Extensions; one whose library lacks a function it calls shows "Needs a newer dsp". A changed export signature gets a new name; the old one stays.
+Declare the exports in the library's header without `RV_MODULE_CALL` and with the name in parentheses: `int32_t (example_double)(int32_t value);`. Imports resolve by name alone. A changed export signature gets a new name; the old one stays.
 
-An optional library lets the extension run without it. When it is not installed, failed to load, or lacks a function, the core leaves that import NULL and the extension loads anyway. `rv.mk` declares every export of an optional library weak, so the compiler keeps a test against NULL, and turns a bare call to one into a compile error. Call it with `RV_OPTIONAL`, which gives the fallback when the function is missing, or test it and call it with the name in parentheses:
+| Settings > Extensions shows | When |
+|---|---|
+| Needs dsp | the required library `dsp` is missing |
+| Needs a newer dsp | `dsp` lacks a function the extension calls |
+
+The `dsp` extension of the extensions repository is a library. The audio effects there call it.
+
+## Optional functions
+
+A function from an `optional` library, or a core export newer than the manifest's `api`, may be missing. The core then leaves that import NULL and loads the extension. Such a function is declared weak. A bare call to it is a compile error. Call it with `RV_OPTIONAL`, with a fallback for a missing function. Or test it and call it with the name in parentheses:
 
 ```c
 value = RV_OPTIONAL(example_double, 0, 21);
@@ -76,15 +99,25 @@ if (example_double)
     value = (example_double)(21);
 ```
 
-On RepriseOS, extensions and their libraries start at boot, so an optional library installed later is used from the next boot. A library listed as `required` is never NULL, and a test against one does not compile.
+An optional library's function is NULL when the library is missing, failed to load or lacks the function. Extensions and their libraries start at boot. An optional library installed later is used from the next boot. A function of a `required` library is always present. A test against one is a compile error.
 
-The core answers the library id `reprise` itself. List it as `optional`. `reprise_legacy_preference` reads an old firmware preference. `reprise_extension_count`, `reprise_extension` and `reprise_extension_library` report each installed extension: its manifest texts, its state or the reason it fails to start, the heap it holds now and at most, and the files the core refused at boot with the reason. `reprise_core_bytes` gives the heap of the runtime image and its own screens. The Extension Info extension shows them in Settings > Extensions.
+## The `reprise` library
 
-A library has no Enabled setting. Its page in Extension Info lists the extensions using it. The `dsp` extension of the extensions repository is a library, and the audio effects there call it.
+The core answers the library id `reprise` itself. List it under `optional`. `reprise.toml` declares it and `reprise.h` declares its functions.
+
+| Function | Returns |
+|---|---|
+| `reprise_legacy_preference(key, data, capacity)` | the stored value of an old firmware preference, copied into `data`; the bytes copied, 0 when absent |
+| `reprise_extension_count()` | the number of installed extensions, refused files included |
+| `reprise_extension(index, &out)` | an installed extension: its manifest texts, its state or the reason it fails to start, and the heap it holds and has held at most; 0 past the last |
+| `reprise_extension_library(index, n, &optional)` | the id of manifest library `n` of extension `index`, required ones first; NULL past the last |
+| `reprise_core_bytes()` | the heap of the runtime image and its own screens |
+
+The Extension Info extension shows these in Settings > Extensions.
 
 ## Build rules
 
-`rv.mk` builds Thumb with `-mlong-calls -fno-pic -fno-jump-tables` and no C library beyond `rv_libc.h`. It reads the id, the modules in their order, the listed libraries and the asset files from `manifest.toml`. `rvx-pack` checks the manifest first, matches each ELF to its module by name, refuses a manifest `api` newer than the SDK, of another major or below the layout floor, and refuses any relocation the loader cannot apply: everything but `R_ARM_ABS32` words and branches within the module, and any relocation outside the text and data sections the linker script loads, debug information aside. A branch to a firmware function only holds where the module is linked, so firmware calls are long calls. Memory from `rv_alloc` counts against the extension and shows in Settings > Extensions.
+`rv.mk` builds Thumb with `-mlong-calls -fno-pic -fno-jump-tables`. Modules link no C library beyond `rv_libc.h`. `rv.mk` reads the id, the modules in their order, the listed libraries and the asset files from `manifest.toml`. `rvx-pack` matches each ELF to its module by name. It refuses a relocation other than `R_ARM_ABS32` words and branches within the module. It also refuses relocations outside the text and data sections that `rvx.lds` loads, debug information aside. Calls into firmware must be long calls, because a branch only reaches its target from the address the module was linked at.
 
 | Variable | |
 |---|---|
@@ -102,8 +135,8 @@ Thumb is the default because it saves RAM. Use ARM only in these cases, with a c
 
 | Case | Why |
 |---|---|
-| DSP and hot loops | the ARMv5TE multiply-accumulate and saturating instructions (SMULxy, SMLAxy, QADD) exist only in ARM state |
-| Calls into Apple routines that return with `mov pc, lr` | such a return lands in ARM state, so a Thumb caller crashes; the call must come from an ARM function and must not be a tail call |
+| DSP and hot loops | the ARMv5TE multiply-accumulate and saturating instructions (SMULxy, SMLAxy, QADD) and the one-instruction 32 x 32 to 64-bit `smull` exist only in ARM state |
+| Calls into Apple routines that return with `mov pc, lr` | such a return lands in ARM state, so a Thumb caller crashes; the call must come from an ARM function and must be a plain call, without tail-call optimisation |
 
 Mark single functions `RV_ARM`, or list whole files in `<module>_ARM_SOURCES`.
 
@@ -117,12 +150,27 @@ Mark single functions `RV_ARM`, or list whole files in `<module>_ARM_SOURCES`.
 | `RV_HOOK_WORD(site, word)` | an exclusive instruction replacement at a word site |
 | `RV_HOOK_POINTER(site, object)` | the address of the module's own `object` at a word site that holds one |
 
-`rv_hook_bind(self, &hook)` and `rv_hook_unbind(self, &hook)` bind and unbind a hook beyond the descriptor's at run time, for a group of sites an extension switches on and off. A handler the extension already has at the site, from a descriptor or bound before, returns `RV_ALREADY_BOUND`; a null handler, or one that is neither ARM nor Thumb code, returns `RV_BAD_ARGUMENT`. When a module unloads, the core unbinds the bound hooks whose handler or pointer lies in its image; a word patch stays until the main module unloads. A site that adds a value of its own, such as the view behind a blit, hands it through `rv_hook_added(next)`; the handler passes Apple's arguments alone to `rv_hook_next`.
+`site` is an `RV_SITE_*` id from `rv_sites.h`. [Hook sites](hook-sites.md) describes the handler convention, `rv_hook_next` and `rv_hook_added`.
 
-`site` is an `RV_SITE_*` id from `rv_sites.h`. A handler receives the Apple arguments followed by `next`, which it passes to `rv_hook_next` with the arguments for the rest of the chain. See [Hook sites](hook-sites.md) for the calling convention.
+`rv_hook_bind(self, &hook)` and `rv_hook_unbind(self, &hook)` bind and unbind a hook beyond the descriptor's at run time, for a group of sites an extension switches on and off.
 
-`rv_resource_string(self, text)` returns a string resource id for `text`, for tables Apple reads by resource id, such as a row added with `RV_HOOK_POINTER`.
+| `rv_hook_bind` returns | When |
+|---|---|
+| `RV_ALREADY_BOUND` | the extension already has the handler at the site, from a descriptor or a previous `rv_hook_bind` |
+| `RV_BAD_ARGUMENT` | the handler is NULL, or neither ARM nor Thumb code |
 
-`rv_resource_bmap(self, bmap)` returns a bitmap resource id for a copy of a BMap the extension built, for an Apple view that names its bitmap by resource id. `rv_resource_bmap_update(self, id, bmap)` copies a BMap of the same size over it in place, and the views on it draw the new pixels when they next redraw. A BMap of another size replaces the copy under the same id, so first point every view that shows the id elsewhere. On RepriseOS the copy stays until the iPod restarts, as a string resource does, and takes one of the extension's 4,096 resource ids, which its strings share. A copy made from stock artwork is made again when `rv_ui_redraw_count()` changes: a theme redraws after it changes colours or artwork.
+When a module unloads, the core unbinds the bound hooks whose handler or pointer lies in its image. A word patch stays until the main module unloads.
 
-A handler that receives a view and picks it by id (`RV_FIELD(view, View_id, uint32_t)`) passes the id through `rv_ui_stock_view` first: the views of a picture pane copied from an Apple template have new ids, and the call returns the stock view each was copied from, any other id unchanged.
+A handler that picks a view by id passes the id through `rv_ui_stock_view` first; see [The pane](menus.md#the-pane).
+
+## Resources for Apple tables
+
+`rv_resource_string(self, text)` returns a string resource id for `text`. Use it for tables Apple reads by resource id, such as a row added with `RV_HOOK_POINTER`.
+
+`rv_resource_bmap(self, bmap)` returns a bitmap resource id for a copy of a BMap the extension built. Use it for an Apple view that names its bitmap by resource id.
+
+- `rv_resource_bmap_update(self, id, bmap)` copies a BMap of the same size over it in place. The views on it draw the new pixels when they next redraw.
+- A BMap of another size replaces the copy under the same id. First point every view that shows the id elsewhere.
+- The copy stays until the iPod restarts, as a string resource does.
+- Each string or bitmap resource takes one of the extension's resource ids; see [Resource ids](ui.md#resource-ids).
+- Make a copy built from stock artwork again when [`rv_ui_redraw_count()`](ui.md#redraws) changes.

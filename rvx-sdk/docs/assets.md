@@ -6,9 +6,17 @@
 |---|---|
 | `name` | how the extension refers to it, `[a-z0-9_-]{1,31}` |
 | `file` | the source file |
-| `preload` | when the asset is read into RAM with the main module: `always`, for what a hook needs without disk access; `optional` (the default), read on request on RepriseOS; `never` (the default with `compress = false`), read on request, for large or rarely used assets |
-| `pane` | the bitmap's role in a menu pane, a pane's `.bitmap` or `.badge`: `"icon"`, a 78 x 121 Settings icon mask the system draws in its own colour, from the PNG's alpha or, if opaque grayscale, its gray level; `"picture"`, a colour picture of 119 x 119, 142 x 87, 130 x 128, 146 x 110 or 132 x 145, which picks the pane's shape (see [Menu placement](menus.md)); `"badge"`, the 20 x 16 badge before the 146 x 110 pane's count line. The packer rejects other sizes |
+| `preload` | when the asset is read into RAM with the main module: `always`, for what a hook needs without disk access; `optional` (the default), read on request; `never` (the default with `compress = false`), read on request, for large or rarely used assets |
+| `pane` | the bitmap's role in a menu pane, a pane's `.bitmap` or `.badge`; see the table below |
 | `compress = false` | data only: stored raw so `rv_asset_read` can seek in it; `preload` must be `never`. Bitmaps are always compressed |
+
+| `pane` | Bitmap |
+|---|---|
+| `"icon"` | a 78 x 121 Settings icon mask the system draws in its own colour, from the PNG's alpha or, if opaque grayscale, its gray level |
+| `"picture"` | a colour picture of 119 x 119, 142 x 87, 130 x 128, 146 x 110 or 132 x 145; the size picks the pane's shape (see [Menu placement](menus.md#the-pane)) |
+| `"badge"` | the 20 x 16 badge before the 146 x 110 pane's count line |
+
+The packer rejects other sizes.
 
 | Call | |
 |---|---|
@@ -17,16 +25,21 @@
 | `rv_asset_open(self, name, &file)` | such an asset, with `preload = "never"`, as a handle for `rv_file_read`, `rv_file_seek` and `rv_file_close`, offsets from its start |
 | `RV_BITMAP("name")` | a bitmap for `rv_gfx_bitmap` and pane `.bitmap` fields |
 
-The core decodes only the pane picture on screen. A canvas's bitmaps stay decoded while it is open, so `rv_gfx_bitmap` decodes on the first draw only. Decoded bitmaps count against the extension.
+Decoded bitmaps count against the extension's memory. Of its pane pictures, a menu holds only the one on screen decoded. A canvas holds its bitmaps decoded while it is open. `rv_gfx_bitmap` decodes a bitmap on its first draw only.
 
 ## Asset provider
 
-`rv_asset_set_provider(self, &provider)` lets a theme replace any extension's bitmap assets, Settings icons and canvas bitmaps alike. The `struct rv_asset_provider` of `rv_theme.h` has three optional functions. The core calls them with the owner extension's id hash and the asset's name hash, both 32-bit FNV-1a; the core's own bitmaps are owned by the hash of `"reprise"`.
+`rv_asset_set_provider(self, &provider)` lets a theme replace any extension's bitmap assets, Settings icons and canvas bitmaps alike. The `struct rv_asset_provider` of `rv_theme.h` has three optional functions. The core calls them with the owner extension's id hash and the asset's name hash, both 32-bit FNV-1a. The core's own bitmaps are owned by the hash of `"reprise"`.
 
-Before decoding a bitmap, the core asks `replacement` whether the theme has one and how it is stored (`struct rv_asset_stream`: raw or one lz stream in the package format, with stored and decoded sizes). It then reads the stored bytes with `replacement_read` and decodes them into a BMap with its 28-byte header.
+| Function | Called |
+|---|---|
+| `replacement` | before the core decodes a bitmap; reports whether the theme has one and how it is stored (`struct rv_asset_stream`: raw or one lz stream in the package format, with stored and decoded sizes) |
+| `replacement_read` | to read the replacement's stored bytes; they decode to a whole BMap, its 28-byte header and its rows; returning 0 leaves the core to decode the extension's own |
+| `adjust` | on every decoded bitmap, replacements included; may alter it in place, for example to tint a picture or strip an icon's reflection |
 
-Every decoded bitmap, replacement or not, then goes to `adjust`, which may alter it in place. A theme tints a picture there, or strips an icon's reflection for a flat look.
+- A replacement counts against the holder's memory.
+- One extension holds the provider at a time.
+- Passing NULL releases it, as does unloading the module or freeing the block that holds the table.
+- Setting or releasing it decodes the bitmaps on screen again.
 
-A replacement counts against the holder's memory, not the owner's. One extension holds the provider at a time. Passing NULL releases it, as does unloading the module or freeing the block that holds the table. Setting or releasing it decodes the bitmaps on screen again.
-
-The Appearance extension is the only holder. A theme ships extension bitmaps as `extensions/<id>/<asset>.png`, and Appearance trims the reflection of Settings icons it does not replace when the theme asks for flat icons. Extensions need no changes for this.
+Themes override an asset at `extensions/<id>/<asset>.png`. Keep asset names stable.

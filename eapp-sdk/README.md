@@ -1,6 +1,6 @@
 # eApp SDK
 
-The SDK for apps and games on Apple's eApp host, the runtime in the iPod Classic 2.0.5 firmware behind the iPod games from iTunes. An app reaches the host through the image's import list by interface name, as Apple's games do. Packages run under RepriseOS, where the Homebrew extension lists them under Extras, and from `iPod_Control/games_RO/<id>/` on any 2.0.5 firmware that skips the game signature check.
+The SDK for games and apps that run on an iPod Classic under RepriseOS. The Homebrew extension lists the packages under Extras.
 
 The licences are [LICENSE-MIT](LICENSE-MIT) and [COPYING](COPYING). [NOTICE](NOTICE) lists the sources.
 
@@ -13,12 +13,14 @@ The licences are [LICENSE-MIT](LICENSE-MIT) and [COPYING](COPYING). [NOTICE](NOT
 | `include/` | The Khronos OpenGL ES 1.1 headers |
 | `firmware/` | The firmware symbols header: host interface ids, types and image limits |
 | `examples/` | Example apps |
-| `tests/` | Host checks of the runtime against stand-ins for the host and of `eapp-pack`; `tests/device/` holds apps that check what only an iPod shows |
+| `tests/` | Checks that run on the computer: the runtime against host stand-ins, and `eapp-pack`. `tests/device/` holds apps that run checks on an iPod |
 | `docs/` | How to write and package an app |
 
 ## Build
 
-Requires GNU make, Python 3, Rockbox's `arm-elf-eabi-` GCC 9.5.0, and for the host checks a C compiler with AddressSanitizer (`HOST_CC`, `cc` by default). An app's Makefile includes `$(SDK)/eapp.mk` from this checkout.
+Building an app requires GNU make, Python 3 and Rockbox's `arm-elf-eabi-` GCC 9.5.0. An app's Makefile includes `$(SDK)/eapp.mk` from this checkout.
+
+Running `tests/run.py` also requires a C compiler with AddressSanitizer. `HOST_CC` names it, `cc` by default.
 
 ```sh
 make -C examples/hello CROSS_COMPILE=/path/to/arm-elf-eabi-
@@ -31,9 +33,7 @@ python3 tests/run.py
 
 ## Documentation
 
-| Page | Contents |
-|---|---|
-| [docs/](docs/README.md) | Writing, building and packaging an app |
+[docs/](docs/README.md) covers writing, building and packaging an app.
 
 ## License
 

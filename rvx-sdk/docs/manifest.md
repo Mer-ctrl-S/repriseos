@@ -1,6 +1,6 @@
 # Manifest
 
-`manifest.toml` names the extension, its modules and its assets. `rv.mk` reads the id, the modules, the listed libraries and the asset files from it; `rvx-pack` checks it and compiles it into the `.rvx`. The full format, with every rule, is the docstring of `manifest.py` in the SDK.
+`manifest.toml` names the extension, its modules and its assets. The docstring of `manifest.py` in the SDK gives the full format with every rule.
 
 | Key | |
 |---|---|
@@ -12,9 +12,9 @@
 | `stability` | optional: `alpha`, `beta` or `stable`, the author's word |
 | `note` | optional: one line under the version, such as "Ported from Rockbox" |
 | `content` | optional: a folder under `/Reprise/` the extension reads, or a list of them; one owner per folder |
-| `[libraries]` | optional: `required` and `optional`, the ids of up to four library extensions in all whose functions the modules call; see [Libraries](modules.md#libraries) |
+| `[libraries]` | optional: two lists, `required` and `optional`, of the library ids whose functions the modules call; at most four ids in all; see [Libraries](modules.md#libraries) |
 | `exports` | a library's functions, by C name |
-| `[[module]]` | `name`, `trigger` (`always` for the first, `main`; `screen` with `screens`; `manual`), and `preload` for a module after main |
+| `[[module]]` | one table per module: `name`; `trigger`, which is `always` for the first module, `main`, and `screen` or `manual` for the others; `screens` with `trigger = "screen"`; `preload` for a module after `main`; see [Triggers](modules.md#triggers) |
 | `[[asset]]` | `name`, `file`, and optionally `pane`, `preload` and `compress`, see [Assets](assets.md) |
 | `[[site]]` | a raw hook site, see [Raw sites](raw-sites.md) |
 

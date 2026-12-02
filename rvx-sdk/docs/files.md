@@ -1,6 +1,6 @@
 # Files
 
-Each extension has a data folder, `/Reprise/Data/Extensions/<id>/`. Games and apps keep theirs in `/Reprise/Data/Games/gamedata_RW/<id>/` and `/Reprise/Data/Apps/appdata_RW/<id>/`, where Homebrew points the host's game-data folder. Paths cannot leave the folder.
+Each extension has a data folder, `/Reprise/Data/Extensions/<id>/`. Games and apps keep theirs in `/Reprise/Data/Games/gamedata_RW/<id>/` and `/Reprise/Data/Apps/appdata_RW/<id>/`. File paths resolve inside the data folder.
 
 For files the listener copies onto the iPod, an extension names a content folder in its manifest, `content = "Themes"` (or a list). It then reads `/Reprise/Themes/` with `rv_content_open` and `rv_content_list`, using names such as `Themes/example.rvt`. Content folders are read-only and have one owner. A second enabled extension naming the same folder does not load and shows Conflict in Settings > Extensions.
 

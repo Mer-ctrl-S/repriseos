@@ -1,10 +1,10 @@
 # Canvas kit
 
-`rv_canvas.h` builds editor canvases on the `rv_gfx_` exports: palette, plots, value cells, Select/Menu input and computed pictures. `rv.mk` links `rv_canvas.c` into every module; a module carries only what it calls. The editors of the first-party audio effects use it.
+`rv_canvas.h` builds editor canvases on the `rv_gfx_` exports: palette, plots, value cells, Select/Menu input and computed pictures.
 
 ## Palette
 
-`rv_canvas_begin(&canvas, width, height)` fills a `struct rv_canvas` with the palette. The core paints the screen's background before the draw callback runs (see [Canvases](ui.md#canvases)). `canvas.width` and `canvas.height` are the drawable area under the title bar; size a bottom row from `canvas.height` to reach the screen edge. Call `rv_canvas_begin` on every draw, since a theme may change the colour roles.
+`rv_canvas_begin(&canvas, width, height)` fills a `struct rv_canvas` with the palette. `canvas.width` and `canvas.height` are the drawable area under the title bar; size a bottom row from `canvas.height` to reach the screen edge. Call `rv_canvas_begin` on every draw, since a theme may change the colour roles.
 
 | Colour | What it is |
 |---|---|
@@ -18,7 +18,7 @@
 | `RV_CANVAS_ACCENT_WASH` | the background tinted toward the accent: a selected cell or band |
 | `RV_CANVAS_ZERO` | the zero line of a plot, halfway between the separator and dim |
 
-Every colour but the zero line is a colour role. A theme may set each of them. The theme compiler derives the ones a theme leaves out. `rv_ui_set_colors` takes one colour for each of the 14 roles and derives none of them.
+Every colour but the zero line is a colour role. A theme may set each of them. `rv_ui_set_colors` takes one colour for each of the 14 roles and derives none of them.
 
 ## Drawing
 
@@ -91,4 +91,4 @@ rv_gfx_bmap(x, y, cover);
 
 ## Value labels
 
-`rv_libc.h` formats cell values: `rv_format_int` ("100 %"), `rv_format_tenths` ("-0.5 dB", "+12.0 dB") and `rv_format_hz` ("700 Hz", "1.5k Hz"). They do not pull in `rv_format`.
+Format cell values with `rv_format_int`, `rv_format_tenths` and `rv_format_hz` from `rv_libc.h`. [Value formatting](README.md#value-formatting) shows their output. These three link without `rv_format`. A module that calls only them carries no printf code.

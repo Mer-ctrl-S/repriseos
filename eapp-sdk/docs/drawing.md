@@ -16,9 +16,9 @@
 | `eapp_draw_bitmap(fb, x, y, &bitmap)` | A `struct eapp_bitmap`, below |
 | `eapp_draw_bitmap_part(fb, x, y, &bitmap, source_x, source_y, width, height)` | A part of it, for a sprite sheet |
 | `eapp_draw_mono_bitmap(fb, x, y, bits, width, height, color)` | The set bits in `color`: one bit per pixel, most significant first, rows padded to a byte |
-| `eapp_copy_rect(fb, x, y, source, source_x, source_y, width, height)` | A rectangle of the framebuffer `source`, cut to both. The two must not share pixels |
+| `eapp_copy_rect(fb, x, y, source, source_x, source_y, width, height)` | A rectangle of the framebuffer `source`, clipped to both framebuffers. `source` and `fb` must use separate pixel memory |
 
-Lines, triangles, circles and round rectangles are smooth: each pixel blends in by how much of it the shape covers. Each also has a `_pixel` call with the same arguments, such as `eapp_draw_line_pixel`, that sets whole pixels for a pixel-art look. Both cover the same area. Positions are pixel centres. The smooth calls take positions within ±16,383 and a radius up to 2,047.
+Lines, triangles, circles and round rectangles are smooth. Each pixel blends in by how much of it the shape covers. Each such call also has a `_pixel` variant with the same arguments, such as `eapp_draw_line_pixel`. The `_pixel` variant sets whole pixels for a pixel-art look. Both variants cover the same area. Positions are pixel centres. The smooth calls take positions within ±16,383 and a radius up to 2,047.
 
 ## Bitmaps and packs
 
@@ -32,7 +32,7 @@ A `struct eapp_bitmap` is RGB565 pixels with a width, height and stride, and a `
 | `eapp_pack_bitmap(pack, EAPP_PACK_SCENE_HERO)` | One entry, over the pack's memory |
 | `eapp_pack_free(pack)` | Frees the pack and its entries |
 
-Load packs when a scene starts, not in a frame. [Build](build.md) lists the Makefile variables, [Image](image.md) the file formats.
+Load packs when a scene starts. [Build](build.md) lists the Makefile variables, [Image](image.md) the file formats.
 
 ## Text
 
@@ -49,4 +49,6 @@ The SDK font is 5 x 7 with the printable ASCII characters 32 to 126. Any other b
 
 `eapp_framebuffer_create(width, height)` makes a black framebuffer in the heap, the width as stride, sides up to `EAPP_FRAMEBUFFER_MAX_SIDE` (4096). Every call above takes it in place of the frame's. `eapp_framebuffer_free` frees it. A 320 x 240 framebuffer is 150 KiB of heap. `eapp_read_pixel(fb, x, y)` returns the value at (x, y), -1 outside the framebuffer.
 
-The frame's buffer alternates between two. An app that keeps its picture off screen copies the whole of it to every frame; a copy of only what changed shows the frame before last around it.
+## Redrawing
+
+The frame's buffer alternates between two buffers. Each buffer holds the picture from two frames earlier. A frame that draws nothing shows the frame before last. An app that keeps its picture in an off-screen framebuffer copies all of it to every frame. A copy of only the changed area leaves the frame before last around it.

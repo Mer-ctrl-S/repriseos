@@ -12,11 +12,11 @@ Fixed-point values are `int32_t` with 16 fraction bits. `EAPP_FIXED_ONE` is 1.0.
 | `EAPP_FIXED_FROM_INT`, `EAPP_FIXED_TO_INT`, `EAPP_FIXED_ROUND` | Convert. `TO_INT` rounds down |
 | `eapp_fixed_mul`, `eapp_fixed_div` | Multiply and divide. A division by zero gives the largest value with the dividend's sign |
 
-`eapp_blend_triangle` takes 16.16 coordinates, so `EAPP_FIXED_FROM_INT` feeds it.
+`eapp_blend_triangle` takes 16.16 coordinates. Convert pixel positions with `EAPP_FIXED_FROM_INT`.
 
 ## Angles
 
-Angles are 16 bits per turn. `EAPP_ANGLE_DEGREES(90)` is a quarter. `eapp_sin16` and `eapp_cos16` answer 16.16 from a table, within 1/4096.
+Angles are 16 bits per turn. `EAPP_ANGLE_DEGREES(90)` is a quarter. `eapp_sin16` and `eapp_cos16` return 16.16 values from a table, accurate to 1/4096.
 
 ## Other calls
 
@@ -29,4 +29,4 @@ Angles are 16 bits per turn. `EAPP_ANGLE_DEGREES(90)` is a quarter. `eapp_sin16`
 
 ## Random
 
-`eapp_random` is xorshift32, 32 bits per call. `eapp_random_below(count)` answers 0 to `count - 1` without bias. The runtime seeds from the clock at init; `eapp_random_seed` gives a fixed stream.
+`eapp_random` is xorshift32, 32 bits per call. `eapp_random_below(count)` returns 0 to `count - 1` without bias. The runtime seeds from the clock at init. `eapp_random_seed` gives a fixed stream.

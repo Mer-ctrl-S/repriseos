@@ -1,8 +1,6 @@
 # Image
 
-`runtime/eapp.lds` links the image at the host's mapping, 1 MiB for code, data and bss, with the eApp header (`runtime/header.c`) first.
-
-`runtime/imports.def` lists the host's import interfaces and their functions in the host's order. `runtime/imports.S` turns it into the import list: one jump stub per function, filled in by the host at load. The image holds no firmware address, so an unresolved symbol at link time is a call that bypasses the import list.
+The image holds code, data and bss in at most 1 MiB. The app reaches the host only through functions the SDK declares. An undefined symbol at link time means the app calls a function outside the SDK.
 
 ## Picture files
 
@@ -19,11 +17,11 @@ Words are little-endian.
 
 ## Pack files
 
-A pack (`.epak`) is `EPAK`, the entry count and an offset per entry, then the pictures with their headers, each 4-byte aligned.
+A pack (`.epak`) is `EPAK`, the entry count and an offset per entry. The pictures follow with their headers, each 4-byte aligned.
 
 ## Module files
 
-A module (`.emod`) is a 36-byte header, the module's text and data linked at 0 with the `EAPP_MODULE` table first, then the relocations.
+A module (`.emod`) is a 36-byte header, then the module's text and data, then the relocations. The text and data are linked at 0 with the `EAPP_MODULE` table first.
 
 | Word | |
 |---|---|
@@ -34,4 +32,4 @@ A module (`.emod`) is a 36-byte header, the module's text and data linked at 0 w
 | bss | Bytes, cleared at load |
 | relocations | The count of offsets that follow |
 
-Each relocation is the offset of a word that holds an address inside the module, in ascending order; the loader adds the block's address to it. Words that hold the image's addresses stay as linked. `runtime/eapp.lds` keeps the image's build id note right after the eApp header, and the loader refuses a module whose build id differs.
+Each relocation is the offset of a word that holds an address inside the module. The offsets are in ascending order. The loader adds the block's address to each such word. Words that hold the image's addresses stay as linked. The loader refuses a module whose build id differs from the image's.

@@ -1,6 +1,6 @@
 # Files
 
-Twelve files and four folders can be open at once, newlib descriptors included. `eapp_file_error` answers the host's status of the last failed file, data, folder or save call, as the `FileStatus_*` and `GameSaveStatus_*` values of the symbols header.
+[Build](build.md#limits) lists how many files and folders can be open at once. Newlib descriptors count toward the file limit. `eapp_file_error` returns the host's status of the last failed file, data, folder or save call. The values are the `FileStatus_*` and `GameSaveStatus_*` constants of the symbols header.
 
 ## Package files
 
@@ -8,7 +8,7 @@ Twelve files and four folders can be open at once, newlib descriptors included. 
 
 ## Data files
 
-The app's data folder is `/Reprise/Data/Games/gamedata_RW/<id>/` or `/Reprise/Data/Apps/appdata_RW/<id>/` under RepriseOS, and `iPod_Control/gamedata_RW/<id>/` elsewhere.
+The app's data folder is `/Reprise/Data/Games/gamedata_RW/<id>/` for a game and `/Reprise/Data/Apps/appdata_RW/<id>/` for an app.
 
 | Call | |
 |---|---|
@@ -21,10 +21,10 @@ A whole-file read copies what fits and returns the file's full size.
 
 ## Save store
 
-`eapp_save_open`, `eapp_save_read`, `eapp_save_write`, `eapp_save_size` and `eapp_save_close` use Apple's save store: a file in the data folder that the host holds in memory. The device has four slots with 100 KiB together. `write` replaces the contents, which the host writes to disk at the next system save or app launch, not at exit. Use a data file for anything larger or that must be on disk at exit.
+`eapp_save_open`, `eapp_save_read`, `eapp_save_write`, `eapp_save_size` and `eapp_save_close` use Apple's save store. A save is a file in the data folder that the host holds in memory. The device has four slots with 100 KiB together. `write` replaces the contents. The host writes them to disk at the next system save or app launch. Exiting the app leaves them in memory. Use a data file for anything larger, or for data that must be on disk at exit.
 
-`eapp_save_record_write` and `eapp_save_record_read` keep one struct in the save store behind a header with a magic, a version and a checksum. A changed layout or a damaged file reads as no record.
+`eapp_save_record_write` and `eapp_save_record_read` keep one struct in the save store. A header with a magic, a version and a checksum guards it. `eapp_save_record_read` returns 0 for a changed layout or a damaged file.
 
 ## Folders
 
-`eapp_directory_open(path, recursive)`, `eapp_directory_read` and `eapp_directory_close` list a folder. Names are relative to the folder opened, subfolders come depth first. A recursive listing goes 7 levels below the folder opened and 500 entries per folder; deeper and later entries are skipped.
+`eapp_directory_open(path, recursive)`, `eapp_directory_read` and `eapp_directory_close` list a folder. Names are relative to the folder opened. Subfolders come depth first. A recursive listing goes 7 levels below the folder opened and 500 entries per folder. Deeper and later entries are skipped.

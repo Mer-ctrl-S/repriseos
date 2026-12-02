@@ -5,13 +5,13 @@ An extension is a set of modules built for a firmware target and packed into one
 | Page | Contents |
 |---|---|
 | [Manifest](manifest.md) | Every key of `manifest.toml` |
-| [Modules](modules.md) | Entry point, descriptor, versions, module triggers, build rules, when to use ARM |
+| [Modules](modules.md) | Entry point, descriptor, versions, module triggers, services, libraries, optional functions, build rules, when to use ARM, hooks |
 | [User interface](ui.md) | Declaring screens, rows, settings and entries; canvases; resource limits |
 | [Menu placement](menus.md) | Putting a row into a stock menu |
 | [Settings](settings.md) | Reading, writing and reacting to settings |
 | [Files](files.md) | The extension's data folder and the content folders it owns |
 | [Assets](assets.md) | Bitmaps and data packed into the `.rvx` |
-| [Hook sites](hook-sites.md) | Site rows and kinds, the handler calling convention, site ids |
+| [Hook sites](hook-sites.md) | Site ids, the handler convention, what each site kind does at the chain end |
 | [Raw sites](raw-sites.md) | Hooking code no core site covers |
 | [Audio effects](audio.md) | The output PCM site and the effect stages |
 | [Canvas kit](canvas.md) | Palette, plots, value cells and Select/Menu input for an editor canvas |
@@ -23,15 +23,15 @@ An extension is a set of modules built for a firmware target and packed into one
 |---|---|
 | `rv_api.h` | The core's exports a module calls, the descriptor its entry returns, hook, setting, screen, row and entry structs, `RV_API_MAJOR` and `RV_API_MINOR` |
 | `core.toml` | The core as the library every build imports from: each export with the API it appeared in |
-| `reprise.toml`, `reprise.h` | The library `reprise`, RepriseOS services the core answers itself; an extension lists it under `optional` |
+| `reprise.toml`, `reprise.h` | The library `reprise`, RepriseOS services the core answers itself; see [The `reprise` library](modules.md#the-reprise-library) |
 | `rv_debug.h`, `rv_theme.h` | The debugger exports and structures (`rv_debug_info()` returns `NULL` on RepriseOS) and the asset provider a theme sets with `rv_asset_set_provider` |
 | `rv_ui.h` | One-line declarations over those structs: `RV_ROW_PUSH`, `RV_SCREEN_LIST`, `RV_MENU_ENTRY`, `RV_SETTING_CHOICE` and the rest |
-| `rv_libc.h`, `rv_libc.c` | The C library `rv.mk` links into every module; a module carries only what it calls |
+| `rv_libc.h`, `rv_libc.c` | The C library every module links; a module carries only what it calls; see [Value formatting](#value-formatting) |
 | `rv_canvas.h`, `rv_canvas.c` | The [canvas kit](canvas.md), linked like `rv_libc` |
 | `rv_audio.h` | Shared [audio effect](audio.md) helpers: format check, `rv_fracmul`, `rv_saturate16`, handoff, fade and `struct rv_effect`; the limiter is in the `dsp` library |
 | `rv_media.h` | [Media items](media.md): the item, the player and a song model's rows |
 | `rv_sites.h` | Named hook IDs. RepriseOS supports all listed IDs except `RV_SITE_IRQ_Dispatch_entry` |
-| `rv_menus.h` | The stock rows of the Main, Music, Extras and Settings menus that an entry anchors on, generated from the symbols header |
+| `rv_menus.h` | The stock rows of the Main, Music, Extras and Settings menus that an entry anchors on |
 | `rv_firmware.h`, `rv_firmware.mk` | `RV_FIRMWARE_ID` of the Apple firmware the symbols describe; the loader refuses a module built for another |
 | `osos-2.0.5.h`, `osos-2.0.5.ld` | Apple functions, data, constants and struct offsets by name; modules call Apple directly |
 | `rvx.lds` | Module layout: linked at 0, text, rodata, data and bss in one segment |
@@ -40,7 +40,25 @@ An extension is a set of modules built for a firmware target and packed into one
 | `assets.py`, `assets.json` | A built extension's bitmap assets as JSON records (id, asset, format, size) for themes to match; `assets.json` holds the core's own |
 | `docs/` | These pages, at the root of the SDK |
 
-`rv_libc.h` provides `memcpy`, `memmove`, `memset`, `memcmp`, `strlen`, `strcmp`, `rv_format` and `rv_vformat` (printf into a buffer), `rv_format_duration` ("3:07"), `rv_format_int` ("100 %"), `rv_format_tenths` ("-0.5 dB"), `rv_format_hz` ("1.5k Hz"), `rv_copy_utf8` (a copy that never cuts inside a UTF-8 sequence) and `rv_clamp`. `rv_format_number` and `rv_format_size` write "12,345" and "6.0 KB".
+## Value formatting
+
+`rv_libc.h` provides `memcpy`, `memmove`, `memset`, `memcmp`, `strlen`, `strcmp`, `rv_clamp` and these text helpers:
+
+| Function | Example output |
+|---|---|
+| `rv_format`, `rv_vformat` | printf into a buffer |
+| `rv_format_duration` | "3:07" |
+| `rv_format_int` | "100 %" |
+| `rv_format_tenths` | "-0.5 dB", "+12.0 dB" |
+| `rv_format_hz` | "700 Hz", "1.5k Hz" |
+| `rv_copy_utf8` | a copy cut at a UTF-8 sequence boundary |
+
+The core exports two more in `rv_api.h`:
+
+| Function | Example output |
+|---|---|
+| `rv_format_number` | "12,345" |
+| `rv_format_size` | "6.0 KB" |
 
 ## A first extension
 
@@ -61,7 +79,7 @@ name = "main"
 trigger = "always"
 ```
 
-An installed extension is off until the listener turns it on in Settings > Extensions. Only the first-party extensions in `core/loader/bundled.def` start on.
+An installed extension is off until the listener turns it on in Settings > Extensions.
 
 `Makefile` names each module's sources and includes `rv.mk`, which takes the rest from the manifest:
 
