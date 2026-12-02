@@ -81,9 +81,10 @@ index 4a660eb705..d8d39435f1 100644
              ata_set_phys_sector_mult(disk_sector_multiplier[IF_MD_DRV(drive)]);
 diff --git a/firmware/include/ipod_nested.h b/firmware/include/ipod_nested.h
 new file mode 100644
+index 0000000000..ae3cdb8135
 --- /dev/null
 +++ b/firmware/include/ipod_nested.h
-@@ -0,0 +1,117 @@
+@@ -0,0 +1,130 @@
 +/* SPDX-License-Identifier: GPL-2.0-or-later */
 +#ifndef IPOD_NESTED_H
 +#define IPOD_NESTED_H
@@ -128,9 +129,27 @@ new file mode 100644
 +           root >= 2 && root < clusters + 2;
 +}
 +
-+/* Apple USB can expose the region after the firmware partition as a disk.
-+ * Accept only one FAT32 partition after that MBR and within physical capacity,
-+ * and only if exactly one sector-unit interpretation validates. */
++static bool nested_entry(const uint8_t *mbr, uint32_t *relative, uint32_t *count)
++{
++    const uint8_t *entry = NULL;
++    for (unsigned i = 0; i < 4; ++i) {
++        const uint8_t *p = mbr + 446 + 16 * i;
++        if (!p[4] && !nested_u32(p + 8) && !nested_u32(p + 12))
++            continue;
++        if (entry || (p[4] != 0x0b && p[4] != 0x0c) ||
++            (p[0] != 0 && p[0] != 0x80))
++            return false;
++        entry = p;
++    }
++    if (!entry)
++        return false;
++    *relative = nested_u32(entry + 8);
++    *count = nested_u32(entry + 12);
++    return *relative && *count;
++}
++
++/* Apple USB exposes the region after the firmware partition as a disk.
++ * It can contain a FAT32 volume directly or a partitioned disk. */
 +static bool ipod_nested_find(const uint8_t *outer, uint64_t total,
 +                             ipod_nested_read read_sector, void *context,
 +                             struct ipod_nested_partition *result, uint8_t *bpb)
@@ -160,35 +179,30 @@ new file mode 100644
 +    if (fw_end > nested_u32(data + 8))
 +        return false;
 +    unsigned found = 0;
-+    uint8_t inner[512] __attribute__((aligned(32)));
-+    uint8_t boot[512] __attribute__((aligned(32)));
++    uint8_t sector[512] __attribute__((aligned(32)));
 +    for (unsigned mult = 1; mult <= 8; mult <<= 1) {
 +        uint64_t base = fw_end * mult;
 +        if (data_end * mult > total || data_end * mult > UINT32_MAX ||
-+            base >= total || read_sector(context, base, mult, false, inner) ||
-+            !nested_signature(inner))
++            base >= total || read_sector(context, base, mult, false, sector))
 +            continue;
-+        const uint8_t *entry = NULL;
-+        bool valid = true;
-+        for (unsigned i = 0; i < 4; ++i) {
-+            const uint8_t *p = inner + 446 + 16 * i;
-+            if (!p[4] && !nested_u32(p + 8) && !nested_u32(p + 12))
++
++        uint64_t start = base;
++        uint32_t count = nested_u32(sector + 32);
++        if (!nested_signature(sector))
++            continue;
++        if (!nested_fat32(sector, mult, 0, count)) {
++            uint32_t relative;
++            if (!nested_entry(sector, &relative, &count))
 +                continue;
-+            if (entry || (p[4] != 0x0b && p[4] != 0x0c) ||
-+                (p[0] != 0 && p[0] != 0x80)) {
-+                valid = false;
-+                break;
-+            }
-+            entry = p;
++            start += (uint64_t)relative * mult;
++            if (start >= total || start > UINT32_MAX ||
++                read_sector(context, start, mult, true, sector))
++                continue;
++            if (!nested_fat32(sector, mult, relative, count))
++                continue;
 +        }
-+        if (!valid || !entry)
-+            continue;
-+        uint32_t relative = nested_u32(entry + 8), count = nested_u32(entry + 12);
-+        uint64_t start = base + (uint64_t)relative * mult;
 +        uint64_t end = start + (uint64_t)count * mult;
-+        if (!relative || !count || start < base + mult ||
-+            end > total || end > UINT32_MAX || read_sector(context, start, mult, true, boot) ||
-+            !nested_fat32(boot, mult, relative, count))
++        if (end > total || end > UINT32_MAX)
 +            continue;
 +        if (++found > 1)
 +            return false;
@@ -196,7 +210,7 @@ new file mode 100644
 +            .start = start, .size = end - start,
 +            .mult = mult, .slot = slot,
 +        };
-+        memcpy(bpb, boot, 512);
++        memcpy(bpb, sector, 512);
 +    }
 +    return found == 1;
 +}

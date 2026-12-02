@@ -461,6 +461,34 @@ unsigned rejected_partition(void) { return layout.failed_partition; }
             )
         )
 
+    def assert_helper_and_mount(self, sectors, capacity, bounds):
+        lbas = (ctypes.c_uint32 * len(sectors))(*sectors)
+        for path in ["helper", "bootloader"]:
+            with self.subTest(path=path):
+                if path == "helper":
+                    accepted = self.discover_map(sectors, capacity)
+                else:
+                    accepted = self.lib.mount_map(
+                        lbas, b"".join(sectors.values()), len(sectors), capacity, 0
+                    )
+                self.assertEqual(bool(accepted), bounds is not None)
+                if accepted:
+                    self.assertEqual(
+                        (self.lib.selected_start(), self.lib.selected_end()), bounds
+                    )
+                    self.assertEqual(self.lib.selected_bytes(), 4096)
+
+    def test_issue32_fat32_at_firmware_end(self):
+        sectors = self.nested_image()
+        struct.pack_into("<II", sectors[0], 454, 49278, 62465495)
+        bpb = sectors.pop(395768)
+        struct.pack_into("<III", bpb, 28, 0, 62465559, 7624)
+        sectors[393720] = bpb
+        self.assert_helper_and_mount(sectors, 500118192, (393720, 500118192))
+        self.assert_helper_and_mount(sectors, 500118191, None)
+        struct.pack_into("<I", bpb, 28, 6)
+        self.assert_helper_and_mount(sectors, 500118192, None)
+
     def test_mac_nested_layout_and_sector_units(self):
         for mult in [1, 2, 4, 8]:
             self.assertTrue(self.discover_map(self.nested_image(mult)), mult)
