@@ -1,6 +1,6 @@
 # RepriseOS RVX SDK
 
-An extension is a set of modules built for a firmware target and packed into one `.rvx` file. The SDK holds the headers, linker script, Make include and packer it needs. Apps and games run on Apple's eApp host and build against the [eApp SDK](https://github.com/paviro/revola-eapp-sdk).
+An extension is a set of modules built for a firmware target and packed into one `.rvx` file. The SDK holds the headers, linker script, Make include and packer it needs. Apps and games run on Apple's eApp host and build against the [game SDK](../../game-sdk/).
 
 | Page | Contents |
 |---|---|
@@ -11,6 +11,7 @@ An extension is a set of modules built for a firmware target and packed into one
 | [Settings](settings.md) | Reading, writing and reacting to settings |
 | [Files](files.md) | The extension's data folder and the content folders it owns |
 | [Assets](assets.md) | Bitmaps and data packed into the `.rvx` |
+| [Hook sites](hook-sites.md) | Site rows and kinds, the handler calling convention, site ids |
 | [Raw sites](raw-sites.md) | Hooking code no core site covers |
 | [Audio effects](audio.md) | The output PCM site and the effect stages |
 | [Canvas kit](canvas.md) | Palette, plots, value cells and Select/Menu input for an editor canvas |
@@ -85,7 +86,7 @@ static const struct rv_screen screens[] = {
 
 static const struct rv_menu_entry entries[] = {
     RV_MENU_ENTRY(RV_MENU_SETTINGS, RV_SETTINGS_LEGAL, RV_ROW_PUSH("Hello", "about"),
-                  .pane = RV_PANE(.caption = "Says hello")),
+                  .pane = RV_PANE(.caption = "Says Hello")),
 };
 
 static const struct rv_descriptor extension = {

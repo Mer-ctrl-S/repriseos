@@ -19,4 +19,4 @@ Bind the n-th declared site as `RV_RAW_SITE(n)` in a hook declaration. Stack arg
 | Conflict | the address lies inside a core site, which is named, or another extension's raw site |
 | No memory | the pool of eight is used up |
 
-A released site can be reused two seconds later. See [Hook sites](https://github.com/paviro/revola/blob/main/docs/core/hook-sites.md) for the core side.
+A released site can be bound again once its last handler is unbound. See [Hook sites](hook-sites.md) for the core side.
