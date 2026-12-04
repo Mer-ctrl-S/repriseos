@@ -32,9 +32,7 @@ Third-party work included or built upon:
   Apache-2.0.
 - Lucide Icons (https://github.com/lucide-icons/lucide): the NES gamepad icon.
   ISC, see nes/assets/COPYING.LUCIDE.
-- doom/setup.py fetches DoomGeneric and the Doom shareware WAD at build time.
-  nes/setup.py fetches InfoNES at build time. Their licences come with those
-  downloads.
+- nes/setup.py fetches InfoNES at build time with its licence.
 
 No Apple firmware ships in this repository or its builds. Building reads the
 firmware from an IPSW the user supplies.
