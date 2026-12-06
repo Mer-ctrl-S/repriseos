@@ -36,11 +36,11 @@ int32_t eapp_wheel_steps_consume(struct eapp_wheel_steps *steps, const struct ea
     steps->last_delta = delta;
     steps->remainder += delta * (int32_t)steps->multiplier;
     int32_t result = steps->remainder / (int32_t)threshold;
+    steps->remainder %= (int32_t)threshold;
     if (slow && result > 1)
         result = 1;
     else if (slow && result < -1)
         result = -1;
-    steps->remainder -= result * (int32_t)threshold;
     return result;
 }
 

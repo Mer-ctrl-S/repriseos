@@ -617,10 +617,14 @@ static void wheel_steps(void)
     frame = wheel_frame(1600, 0, 0);
     assert(eapp_wheel_steps_consume(&steps, &frame, 4) == 0 && steps.remainder == 0);
     /* A slow turn gives at most one step a frame. */
-    frame = wheel_frame(5000, 12, 1);
+    frame = wheel_frame(5000, 17, 1);
     assert(eapp_wheel_steps_consume(&steps, &frame, 4) == 1);
+    assert(steps.remainder == 1);
+    frame = wheel_frame(5400, -6, 1);
+    assert(eapp_wheel_steps_consume(&steps, &frame, 4) == -1 && steps.remainder == -1);
     /* A fast turn: 8 positions in 16 ms is well over a turn in four
      * seconds; the multiplier doubles 350 ms after the turn began. */
+    steps = (struct eapp_wheel_steps){0};
     int32_t total = 0;
     for (uint32_t t = 6000; t < 6000 + 1000; t += 16) {
         frame = wheel_frame(t, 8, 1);
