@@ -20,16 +20,6 @@ cfw_preferences_hook:
     bl cfw_settings_boot
     pop {r4, pc}
 
-/* Native save-all flushes its Preferences here; flush the store with it. */
-.global cfw_preferences_flush_hook
-.type cfw_preferences_flush_hook,%function
-cfw_preferences_flush_hook:
-    push {r4, lr}
-    ldr r12, =OSOS_PREFERENCES_FLUSH
-    blx r12
-    bl cfw_store_flush
-    pop {r4, pc}
-
 /* Flush before the native sleep powers the disk down; preserve its argument. */
 .global cfw_sleep_hook
 .type cfw_sleep_hook,%function

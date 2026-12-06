@@ -6,7 +6,7 @@
 
 #define OSOS_DISK_MODE_RELOAD_CALL 0x081aec20
 #define OSOS_PREFERENCES_LOAD_CALL 0x08058808
-/* Native save-all; it runs only around USB disk mode. */
+/* Preferences call inside MediaDatabase_FlushPersistentState. */
 #define OSOS_PREFERENCES_FLUSH_CALL 0x0806392c
 /* The only two calls to native light sleep, both dispatched from 0x0819aaf4; the
  * first is idle sleep. */

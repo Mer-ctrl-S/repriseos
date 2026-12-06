@@ -19,14 +19,18 @@ void cfw_settings_boot(void *preferences)
     cfw_store_flush();
 }
 
-/* Apple writes its settings only around USB disk mode; both stores are also
- * written before every light sleep, while the disk can still spin. */
-void cfw_settings_sleep(void)
+/* Each store tracks its own dirty state, including RVX-only edits. */
+PATCH_ARM void cfw_settings_flush(void *preferences)
 {
     cfw_rvx_flush();
-    if (native_preferences)
-        osos_preferences_flush(native_preferences);
+    if (preferences)
+        osos_preferences_flush(preferences);
     cfw_store_flush();
+}
+
+void cfw_settings_sleep(void)
+{
+    cfw_settings_flush(native_preferences);
 }
 
 PATCH_ARM void cfw_settings_reset(void *model)
