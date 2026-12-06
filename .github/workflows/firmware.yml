@@ -87,6 +87,14 @@ jobs:
             cargo build --locked --release --manifest-path host/Cargo.toml -j 8 -p reprise-cli
             cp host/target/release/reprise build/releases/reprise
           fi
+      - name: Build Hello from the release SDK
+        run: |
+          archive=(build/releases/repriseos-rvx-sdk-*.tar.gz)
+          test "${#archive[@]}" -eq 1
+          sdk="$RUNNER_TEMP/rvx-sdk"
+          mkdir "$sdk"
+          tar -xzf "${archive[0]}" --strip-components=1 -C "$sdk"
+          make -j8 -C "$sdk/examples/hello" all SDK="$sdk" PYTHON=python3
       - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
           name: firmware

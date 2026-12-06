@@ -25,6 +25,51 @@ pub(super) trait BulkTransport {
     fn diagnostics(&mut self, _directory: Option<&std::path::Path>, _log: &mut dyn FnMut(String)) {}
 }
 
+impl Bulk {
+    pub(super) fn extension_inventory(&mut self) -> Result<super::ExtensionInventory> {
+        let mut inventory = super::ExtensionInventory::default();
+        for index in 0..=200 {
+            let mut row = [0; 256];
+            let n = self
+                .handle
+                .read_control(0xa1, 0x5a, index, 0, &mut row, TIMEOUT)
+                .map_err(|e| usb_error("extension inventory", e))?;
+            exact("Extension inventory", n, row.len())?;
+            let word = |offset| super::protocol::word(&row, offset);
+            let folder = match word(0) {
+                end @ (0 | 3) => {
+                    inventory.migrated = end == 3;
+                    return Ok(inventory);
+                }
+                1 => "/Reprise/Extensions",
+                2 => "/Revola/Extensions",
+                _ => return Err(invalid("Invalid extension inventory folder")),
+            };
+            let string = |field: &[u8]| -> Result<String> {
+                let end = field
+                    .iter()
+                    .position(|b| *b == 0)
+                    .ok_or_else(|| invalid("Invalid extension inventory string"))?;
+                Ok(std::str::from_utf8(&field[..end])
+                    .map_err(|_| invalid("Invalid extension filename"))?
+                    .to_owned())
+            };
+            let name = string(&row[49..241])?;
+            if name.contains(['/', '\\']) || !name.to_ascii_lowercase().ends_with(".rvx") {
+                return Err(invalid("Invalid extension filename"));
+            }
+            inventory.files.push(super::DiskExtension {
+                path: format!("{folder}/{name}"),
+                id: string(&row[16..49])?,
+                sdk: word(4),
+                minimum: word(8),
+                target: word(12),
+            });
+        }
+        Err(invalid("Incomplete extension inventory"))
+    }
+}
+
 impl BulkTransport for Bulk {
     fn diagnostics(&mut self, directory: Option<&std::path::Path>, log: &mut dyn FnMut(String)) {
         let mut raw = [0; DIAGNOSTICS_SIZE];

@@ -10,7 +10,7 @@ import subprocess
 import tempfile
 from pathlib import Path
 
-from release import ROOT
+from release import ROOT, sdk_name
 
 
 def invoke(reprise, *arguments):
@@ -60,7 +60,11 @@ def collect(directory, output, reprise, seed, key, version):
             name = f"{digest}.blob"
             if not (assets / name).exists():
                 shutil.copyfile(package / name, assets / name)
-        for name in ("osos-lab-source.tar.gz", "rockbox-source.tar.gz"):
+        for name in (
+            "osos-lab-source.tar.gz",
+            "rockbox-source.tar.gz",
+            f"{sdk_name()}.tar.gz",
+        ):
             shutil.copyfile(directory / name, assets / name)
         shutil.copyfile(ROOT / "COPYING", assets / "COPYING")
         checksums = [

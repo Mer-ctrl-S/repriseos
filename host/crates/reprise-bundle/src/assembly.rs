@@ -110,7 +110,15 @@ fn assemble_component(
 pub fn disk_bytes(bundle: &VerifiedBundle) -> Result<u32> {
     let osos = Recipe::parse(bundle.file("osos", "recipe")?)?;
     let companion = Recipe::parse(bundle.file("companion", "recipe")?)?;
-    Ok((osos.output.bytes + companion.output.bytes) as u32)
+    let mut required = osos.output.bytes + companion.output.bytes;
+    if let Some(component) = bundle.manifest().components.get("extensions") {
+        for key in component.files.keys() {
+            required += bundle.file("extensions", key)?.len();
+        }
+        required += b"RepriseOS core extensions v1\n".len();
+    }
+    Ok(u32::try_from(required)
+        .map_err(|_| invalid("Disk files exceed the supported upload size"))?)
 }
 
 pub fn assemble_osos(bundle: &VerifiedBundle, inputs: &AppleInputs) -> Result<Vec<u8>> {

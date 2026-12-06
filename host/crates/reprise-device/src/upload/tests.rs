@@ -680,6 +680,7 @@ fn layout_failure_is_preserved_and_old_zero_size_status_is_cancelled() {
             &[7; 16],
             512,
             Some(std::path::Path::new("diagnostics")),
+            |_| Ok(()),
             &mut |s| logs.push(s),
         )
         .unwrap_err()
@@ -718,6 +719,7 @@ fn mac_format_error_reaches_the_caller_and_preserves_diagnostics() {
         &[7; 16],
         512,
         Some(std::path::Path::new("diagnostics")),
+        |_| Ok(()),
         &mut |_| {},
     )
     .unwrap_err()
@@ -753,6 +755,7 @@ fn hfs_failure_identifies_the_failed_storage_check() {
         &[7; 16],
         512,
         Some(std::path::Path::new("diagnostics")),
+        |_| Ok(()),
         &mut |_| {},
     )
     .unwrap_err()
@@ -778,6 +781,7 @@ fn storage_inspection_keeps_logs_but_saves_sectors_only_on_failure() {
             &[7; 16],
             512,
             Some(std::path::Path::new("diagnostics")),
+            |_| Ok(()),
             &mut |s| logs.push(s),
         );
         assert_eq!(result.is_ok(), state == COMPLETE);

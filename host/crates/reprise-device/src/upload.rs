@@ -314,13 +314,14 @@ fn transfer_files(
     Ok(last)
 }
 
-fn inspect_bulk(
-    bulk: &mut impl BulkTransport,
+fn inspect_bulk<T: BulkTransport, I>(
+    bulk: &mut T,
     nonce: &[u8; 16],
     size: u32,
     directory: Option<&std::path::Path>,
+    inventory: impl FnOnce(&mut T) -> Result<I>,
     log: &mut impl FnMut(String),
-) -> Result<Status> {
+) -> Result<(Status, I)> {
     let status = bulk.status(nonce, size);
     let directory = match &status {
         Ok(status) if status.state() == COMPLETE && status.rc() == 0 => None,
@@ -337,12 +338,14 @@ fn inspect_bulk(
                 status.state()
             )));
         }
+        let inventory = if status.rc() == 0 {
+            inventory(bulk)
+        } else {
+            Err(helper_error(status.rc(), status.error_no()))
+        };
         bulk.command(ACKNOWLEDGE, nonce)?;
         acknowledged = true;
-        if status.rc() != 0 {
-            return Err(helper_error(status.rc(), status.error_no()));
-        }
-        Ok(status)
+        Ok((status, inventory?))
     })();
     if result.is_err() && !acknowledged {
         match bulk.command(CANCEL, nonce) {
@@ -607,8 +610,24 @@ impl Session {
     }
 }
 
+#[derive(Debug, Serialize, Default)]
+pub struct ExtensionInventory {
+    pub migrated: bool,
+    pub files: Vec<DiskExtension>,
+}
+
+#[derive(Debug, Serialize)]
+pub struct DiskExtension {
+    pub path: String,
+    pub id: String,
+    pub sdk: u32,
+    pub minimum: u32,
+    pub target: u32,
+}
+
 #[derive(Debug, Serialize)]
 pub struct StorageReport {
+    pub extensions: Option<ExtensionInventory>,
     pub first_sector: u64,
     pub end_sector: u64,
     pub free_bytes: u64,
@@ -693,9 +712,18 @@ impl Session {
                 "Storage inspection requires a current helper and checked DFU session",
             ));
         }
-        self.run_storage_helper(helper, 2, required_bytes, directory, log, |data| {
-            storage_report(data, required_bytes)
-        })
+        self.run_storage_helper(
+            helper,
+            2,
+            required_bytes,
+            directory,
+            log,
+            |data, inventory| {
+                let mut report = storage_report(data, required_bytes)?;
+                report.extensions = inventory;
+                Ok(report)
+            },
+        )
     }
 
     /// Delete the RepriseOS files from the data volume, then recover the nonce-verified
@@ -715,7 +743,7 @@ impl Session {
         if !self.operation_ready || self.info.port_path.is_empty() {
             return Err(invalid("File removal requires a checked DFU session"));
         }
-        self.run_storage_helper(helper, 3, 0, directory, log, removal_report)
+        self.run_storage_helper(helper, 3, 0, directory, log, |data, _| removal_report(data))
     }
 
     /// Run the helper in a storage mode (2 inspect, 3 remove), read its 32-byte storage
@@ -728,7 +756,7 @@ impl Session {
         required_bytes: u32,
         directory: Option<&std::path::Path>,
         mut log: impl FnMut(String),
-        parse: impl FnOnce(&[u8]) -> Result<T>,
+        parse: impl FnOnce(&[u8], Option<ExtensionInventory>) -> Result<T>,
     ) -> Result<(Self, T)> {
         let operation = if mode == 2 {
             "Storage inspection"
@@ -752,7 +780,20 @@ impl Session {
         let (launch, _) = self.launch_helper(&image);
         let outcome = launch.and_then(|()| {
             let mut bulk = open_bulk(&info, helper.usb, &mut log)?;
-            inspect_bulk(&mut bulk, &nonce, required_bytes, directory, &mut log)
+            inspect_bulk(
+                &mut bulk,
+                &nonce,
+                required_bytes,
+                directory,
+                |bulk| {
+                    if mode == 2 && helper.supports_extension_inventory() {
+                        bulk.extension_inventory().map(Some)
+                    } else {
+                        Ok(None)
+                    }
+                },
+                &mut log,
+            )
         });
         if let Err(error) = &outcome {
             log(format!("{operation} failed: {error}"));
@@ -786,10 +827,10 @@ impl Session {
                         .unwrap_or_default()
                 )));
             }
-            let status = outcome?;
+            let (status, inventory) = outcome?;
             return_record_ok(&record)?;
             session.verify_helper_result(&status, &nonce, required_bytes, "Storage")?;
-            parse(&session.dfu.read_memory(0x2201fbc0, 32)?)
+            parse(&session.dfu.read_memory(0x2201fbc0, 32)?, inventory)
         })();
         let cleanup = session.return_to_idle();
         if let Err(error) = cleanup {
@@ -814,6 +855,7 @@ fn quad(data: &[u8], offset: usize) -> u64 {
 /// The helper's storage result after an inspection.
 fn storage_report(data: &[u8], required_bytes: u32) -> Result<StorageReport> {
     let report = StorageReport {
+        extensions: None,
         first_sector: quad(data, 0),
         end_sector: quad(data, 8),
         free_bytes: quad(data, 16),

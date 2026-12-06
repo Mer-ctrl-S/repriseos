@@ -35,10 +35,22 @@ struct upload_result {
 
 _Static_assert(sizeof(struct upload_config) == 248, "upload config");
 /* NEXT carries the config in one control transfer; Rockbox buffers 256 bytes. */
-_Static_assert(sizeof(struct upload_config) <= 256, "upload config fits a control transfer");
+_Static_assert(sizeof(struct upload_config) <= 256,
+               "upload config fits a control transfer");
 _Static_assert(sizeof(struct upload_result) == 320, "upload result");
 
 extern UPLOAD_CONFIG_QUALIFIER struct upload_config upload_config;
+
+/* Indexed read-only extension inventory. A zero folder ends the list, 3 marks
+ * a verified migration receipt at the end. Folders 1 and 2 are Reprise/Revola. */
+struct extension_entry {
+    uint32_t folder, sdk, minimum, target;
+    char id[33], name[192];
+    uint8_t padding[15];
+};
+
+_Static_assert(sizeof(struct extension_entry) == 256, "extension inventory wire size");
+const struct extension_entry *upload_extension_entry(unsigned index);
 
 struct storage_result {
     uint64_t start, end, free_bytes;

@@ -5,6 +5,7 @@
 import argparse
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -62,7 +63,7 @@ def publish(output, destination):
             raise
 
 
-def build_package(config, output, rockbox, info, minimum):
+def build_package(config, output, rockbox, info, minimum, extension_dir=None):
     output.mkdir()
     build.build_osos(config, output, None, recipe_only=True, info=info)
     build.build_apple(config, output, None, recipe_only=True)
@@ -89,8 +90,34 @@ def build_package(config, output, rockbox, info, minimum):
         info["version"],
         minimum,
         output / "package",
+        extension_dir=extension_dir,
     )
     bundle.pack(output / "package", output / "repriseos.zip")
+
+
+def sdk_name():
+    config = (ROOT / "rvx-sdk/rv_firmware.mk").read_text()
+    api = re.search(r"^RV_API := (\d+\.\d+)$", config, re.MULTILINE)
+    if not api:
+        raise ValueError("Missing RVX SDK API version")
+    return f"repriseos-rvx-sdk-{api[1]}.0"
+
+
+def archive_sdk(output, revision):
+    name = sdk_name()
+    commit_time = subprocess.check_output(
+        ["git", "-C", ROOT, "log", "-1", "--format=%cI", revision], text=True
+    ).strip()
+    run(
+        "git",
+        "archive",
+        "--format=tar.gz",
+        f"--prefix={name}/",
+        f"--mtime={commit_time}",
+        "--output",
+        output / f"{name}.tar.gz",
+        f"{revision}:rvx-sdk",
+    )
 
 
 def archive_sources(output, tag, rockbox, dependencies):
@@ -113,6 +140,9 @@ def archive_sources(output, tag, rockbox, dependencies):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument(
+        "--extension-dir", type=Path, help="Local copies of the pinned RVX packages"
+    )
     parser.add_argument("--tag", help="Require a clean vSemVer tag at HEAD")
     parser.add_argument(
         "--cross-prefix", default=os.environ.get("CROSS_COMPILE", "arm-elf-eabi-")
@@ -138,8 +168,14 @@ def main():
         output.mkdir()
         config = build.BuildConfig(staging / "compile", prefix, args.jobs)
         build_package(
-            config, output / "classic", rockbox, info, args.minimum_installer_version
+            config,
+            output / "classic",
+            rockbox,
+            info,
+            args.minimum_installer_version,
+            args.extension_dir,
         )
+        archive_sdk(output, args.tag or "HEAD")
         if args.tag:
             archive_sources(output, args.tag, rockbox, dependencies)
         destination = args.out.absolute()

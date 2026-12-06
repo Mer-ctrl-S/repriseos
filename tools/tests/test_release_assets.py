@@ -49,7 +49,11 @@ class ReleaseAssetsTests(unittest.TestCase):
         )
         self.key.write_text(report["public_key"])
         (package / "manifest.json.sig").unlink()
-        for name in ("osos-lab-source.tar.gz", "rockbox-source.tar.gz"):
+        for name in (
+            "osos-lab-source.tar.gz",
+            "rockbox-source.tar.gz",
+            f"{release.sdk_name()}.tar.gz",
+        ):
             (self.directory / name).write_bytes(b"test source archive")
 
     def collect(self, version="0.3.0"):
@@ -81,6 +85,7 @@ class ReleaseAssetsTests(unittest.TestCase):
             (self.directory / "classic" / "package/manifest.json.sig").exists()
         )
         self.assertEqual({p.stem for p in self.output.glob("*.blob")}, hashes)
+        self.assertTrue((self.output / f"{release.sdk_name()}.tar.gz").is_file())
         lines = (self.output / "SHA256SUMS").read_text().splitlines()
         self.assertEqual(len(lines), len(list(self.output.iterdir())) - 1)
         for line in lines:

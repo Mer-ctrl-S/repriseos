@@ -1,0 +1,42 @@
+{
+  "album-artists": {
+    "version": "0.1.6",
+    "sha256": "35cae936c516233d76066ad35129dd97fb61ad985ed5a63ca725034c36b5f37d"
+  },
+  "appearance": {
+    "version": "0.1.6",
+    "sha256": "369040927a98b7618b75a7f2149572c30e6c3a6e50bd98733aa1df4e6c3cce95"
+  },
+  "clicker-modes": {
+    "version": "0.1.5",
+    "sha256": "1c22ad1edb81388c81903417587f820a468650e74c80f09ee3c8d55d928f5882"
+  },
+  "dsp": {
+    "version": "0.1.7",
+    "sha256": "75b1f32de4f6bd35f9082c0336d6765226de9ec7188382a569fc226226c7f1f7"
+  },
+  "equalizer": {
+    "version": "0.1.5",
+    "sha256": "febfd92a2d6dd8bb1e7d43520cbe86c874fe3f0b654192fc557f90dfb0065383"
+  },
+  "eu-volume-limit": {
+    "version": "0.1.5",
+    "sha256": "317e8494ed5c523db472dec2124c4352c6b23bfccfa64558724c27442eae08a2"
+  },
+  "file-info": {
+    "version": "0.1.5",
+    "sha256": "41499cf13ad8644dff03ab1adcc0434ce375c84b64f295829b1adda1236d707c"
+  },
+  "homebrew": {
+    "version": "0.1.5",
+    "sha256": "58e1dbd832e6b02b001d9ec43bf5e31fdf1c1c1fdb83d97da4f6397098b2f1d9"
+  },
+  "iap-auth-bypass": {
+    "version": "0.1.5",
+    "sha256": "8207dca058191395d2ac7aba652841d14649c45ac695b2babf6151f655ee5105"
+  },
+  "playback-queue": {
+    "version": "0.1.5",
+    "sha256": "a7d2716115ace7f93a04769ce0a3f52abe53694066dd126df9606f2fa596ac1c"
+  }
+}

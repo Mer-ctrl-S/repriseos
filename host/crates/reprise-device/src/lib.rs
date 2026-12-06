@@ -18,8 +18,9 @@ mod tests;
 mod upload;
 mod usb;
 pub use upload::{
-    Input, RemovalReport, StorageReport, UploadFailure, UploadFile, UploadHelper, UploadOptions,
-    UploadProgress, UploadReport, Uploaded, MAX_UPLOAD_SIZE,
+    DiskExtension, ExtensionInventory, Input, RemovalReport, StorageReport, UploadFailure,
+    UploadFile, UploadHelper, UploadOptions, UploadProgress, UploadReport, Uploaded,
+    MAX_UPLOAD_SIZE,
 };
 
 pub use bootloader::{BootloaderFingerprint, BootloaderReport};

@@ -7,6 +7,9 @@
 #define HFS_UPLOAD_NOT_FOUND 1
 int hfs_upload_mount(uint64_t sectors, uint64_t *start, uint64_t *end,
                      uint64_t *free_bytes);
+typedef int (*hfs_list_file)(const char *name, const uint8_t *fork, void *arg);
+int hfs_upload_list(const char *folder, hfs_list_file visit, void *arg);
+int hfs_upload_fork_read(const uint8_t *fork, uint32_t pos, void *data, unsigned len);
 int hfs_upload_exists(const char *path);
 /* Files one publish takes. */
 #define HFS_BATCH 64

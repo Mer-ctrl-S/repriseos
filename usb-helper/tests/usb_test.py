@@ -52,6 +52,10 @@ struct storage_diagnostics upload_diagnostics;
 struct layout_attempt upload_attempts[LAYOUT_ATTEMPTS];
 static unsigned response_size;
 static uint8_t response[sizeof(struct layout_attempt)];
+const struct extension_entry *upload_extension_entry(unsigned i) {
+    static const struct extension_entry end = {.folder = 3};
+    return i == 0 ? &end : NULL;
+}
 void upload_fail(int rc) { (void)rc; }
 static void usb_core_control_response(int ack, const void *data, unsigned size) {
     (void)ack;
@@ -64,6 +68,8 @@ static void usb_core_control_response(int ack, const void *data, unsigned size) 
 unsigned probe_request(unsigned type, unsigned request, unsigned value,
                        unsigned index, unsigned length, void *out) {
     struct usb_ctrlrequest req = {type, request, value, index, length};
+    result.state = 4;
+    result.rc = 0;
     upload_probe.count = 2;
     upload_attempts[1].lba = 394224;
     memset(upload_attempts[1].sectors[0], 0x55, 512);
@@ -125,6 +131,9 @@ unsigned command_request(unsigned request, unsigned length, unsigned state, int 
     def test_probe_requests_preserve_legacy_sizes_and_bound_attempt_indices(self):
         output = ctypes.create_string_buffer(1056)
         request = self.lib.probe_request
+        self.assertEqual(request(0xA1, 0x5A, 0, 0, 256, output), 256)
+        self.assertEqual(struct.unpack_from("<I", output)[0], 3)
+        self.assertEqual(request(0xA1, 0x5A, 1, 0, 256, output), 0)
         self.assertEqual(request(0xA1, 0x52, 0, 0, 320, output), 320)
         self.assertEqual(request(0xA1, 0x56, 0, 0, 312, output), 312)
         self.assertEqual(request(0xA1, 0x57, 0, 0, 96, output), 96)

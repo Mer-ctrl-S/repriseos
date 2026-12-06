@@ -4,12 +4,47 @@
 
 import ctypes
 import hashlib
+import os
 import subprocess
 import tempfile
 import unittest
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parents[1]
+
+INVENTORY_ROWS = {
+    "1 renamed.rvx homebrew",
+    "1 damaged.rvx ",
+    "2 legacy.RVX homebrew",
+    "end=3",
+}
+
+
+def inventory_files(data):
+    return [
+        ("/Reprise/Extensions/renamed.rvx", data),
+        ("/Reprise/Extensions/damaged.rvx", data[:-1] + bytes([data[-1] ^ 1])),
+        ("/Reprise/Extensions/._ignored.rvx", data),
+        ("/Revola/Extensions/legacy.RVX", data),
+        (
+            "/Reprise/Firmware/core-extensions-v1.done",
+            b"RepriseOS core extensions v1\n",
+        ),
+    ]
+
+
+INVENTORY_PRINT = r"""
+    for (unsigned i = 0;; ++i) {
+        const struct extension_entry *entry = upload_extension_entry(i);
+        assert(entry);
+        if (!entry->folder || entry->folder == 3) {
+            printf("end=%u\n", entry->folder);
+            assert(!upload_extension_entry(i+1));
+            break;
+        }
+        printf("%u %s %s\n", entry->folder, entry->name, entry->id);
+    }
+"""
 
 MOCK = r"""
 #ifndef TEST_MOCK_H
@@ -77,7 +112,8 @@ int upload_write_allowed(uint64_t, int);
 #endif
 #endif
 """
-HARNESS = r"""
+HARNESS = (
+    r"""
 #define TEST_IMPLEMENTATION
 #include "mock.h"
 #include "upload.h"
@@ -99,6 +135,8 @@ unsigned fat_get_cluster_size(void) {return 16384;}
 void ata_sleepnow(void) {sleeps++;}
 int ata_flush(void) {return 0;}
 int hfs_upload_mount(uint64_t s, uint64_t *a, uint64_t *b, uint64_t *f) {(void)s;(void)a;(void)b;(void)f;abort();}
+int hfs_upload_list(const char *p,hfs_list_file c,void *a){(void)p;(void)c;(void)a;abort();}
+int hfs_upload_fork_read(const uint8_t *f,uint32_t p,void *d,unsigned n){(void)f;(void)p;(void)d;(void)n;abort();}
 int hfs_upload_exists(const char *p) {(void)p;abort();}
 int hfs_upload_plan(const char *p, uint32_t s, bool o) {(void)p;(void)s;(void)o;abort();}
 int hfs_upload_data(uint32_t o, void *p, unsigned n, bool w) {(void)o;(void)p;(void)n;(void)w;abort();}
@@ -195,6 +233,12 @@ int main(int argc,char **argv)
     if(fault>=9 && fault<=11){assert(test_result.rc==-303);assert(opens==0);assert(!upload_write_allowed(394224,1));upload_close();return 0;}
     if(overwrite==3){removal();return 0;}
     if(fault==8){assert(test_result.rc==-322);assert(opens==0);upload_close();return 0;}
+    if(overwrite==2 && fault==21){assert(!test_result.rc);
+"""
+    + INVENTORY_PRINT
+    + r"""
+        return 0;
+    }
     if(overwrite==2 && fault==16){ /* NEXT is ignored after an inspection */
         struct upload_config next;memset(&next,0,sizeof next);next.size=512;next.overwrite=1;strcpy(next.path,"/a.bin");
         upload_next(&next);assert(test_result.state==4&&!test_result.rc&&test_result.size==size&&test_storage.start==394224);close_repeatedly();return 0;
@@ -272,6 +316,7 @@ int main(int argc,char **argv)
     return 0;
 }
 """
+)
 
 
 class SHA(ctypes.Structure):
@@ -425,6 +470,22 @@ extern struct storage_result test_storage;
 
     def test_theme_upload_creates_parent_directories(self):
         self.run_file(65537, True, False, 0, "/themes/dark/theme.bin")
+
+    @unittest.skipUnless(
+        os.environ.get("REPRISE_TEST_RVX"), "requires a local homebrew RVX"
+    )
+    def test_inventory_recognizes_ids_and_preserves_unknown_files(self):
+        data = Path(os.environ["REPRISE_TEST_RVX"]).read_bytes()
+        with tempfile.TemporaryDirectory(dir=self.root) as temporary:
+            root = Path(temporary)
+            for path, content in inventory_files(data):
+                target = root / path.lstrip("/")
+                target.parent.mkdir(parents=True, exist_ok=True)
+                target.write_bytes(content)
+            output = subprocess.check_output(
+                [self.root / "file-test", "1", "2", "0", "21"], cwd=root, text=True
+            )
+            self.assertEqual(set(output.splitlines()), INVENTORY_ROWS)
 
     def test_storage_inspection_is_read_only(self):
         self.run_file(12000000, 2, True, 0)

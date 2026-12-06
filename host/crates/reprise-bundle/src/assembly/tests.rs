@@ -268,7 +268,9 @@ fn local_distribution_replays_from_saved_inputs() {
     let path = |name| std::path::PathBuf::from(std::env::var_os(name).expect(name));
     let root = path("REPRISE_ASSEMBLY_ROOT");
     let build = path("REPRISE_ASSEMBLY_BUILD");
-    let bundle = VerifiedBundle::load_local_zip(&path("REPRISE_TEST_PACKAGE"), "0.2.0").unwrap();
+    let bundle =
+        VerifiedBundle::load_local_zip(&path("REPRISE_TEST_PACKAGE"), env!("CARGO_PKG_VERSION"))
+            .unwrap();
     bootloader_fingerprint(&bundle).unwrap();
     let helper = reprise_device::UploadHelper::from_bytes(
         bundle.file("usb_helper", "image").unwrap(),
@@ -322,10 +324,15 @@ fn local_distribution_replays_from_saved_inputs() {
         );
     }
 
-    assert_eq!(
-        disk_bytes(&bundle).unwrap() as usize,
-        artifacts.osos.len() + artifacts.companion.len()
-    );
+    let mut expected = artifacts.osos.len() + artifacts.companion.len();
+    if let Some(extensions) = bundle.manifest().components.get("extensions") {
+        assert!(helper.supports_extension_inventory());
+        expected += b"RepriseOS core extensions v1\n".len();
+        for key in extensions.files.keys() {
+            expected += bundle.file("extensions", key).unwrap().len();
+        }
+    }
+    assert_eq!(disk_bytes(&bundle).unwrap() as usize, expected);
     for (name, bytes) in artifacts.files() {
         let local = fs::read(build.join(name)).unwrap();
         assert!(

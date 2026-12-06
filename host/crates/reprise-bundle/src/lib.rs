@@ -116,12 +116,34 @@ impl Manifest {
         let mut referenced = BTreeSet::new();
         for (name, component) in &self.components {
             let (format, required): (&str, &[&str]) = match name.as_str() {
+                "extensions" => (
+                    "reprise-core-extensions-v1",
+                    &[
+                        "dsp",
+                        "equalizer",
+                        "homebrew",
+                        "appearance",
+                        "album_artists",
+                        "file_info",
+                        "playback_queue",
+                        "clicker_modes",
+                        "iap_auth_bypass",
+                        "eu_volume_limit",
+                    ],
+                ),
                 "usb_helper" => ("reprise-upload-v3", &["image", "descriptor"]),
                 "osos" => ("reprise-osos-recipe-v2", &["recipe", "data"]),
                 "companion" => ("reprise-companion-recipe-v2", &["recipe", "data"]),
                 "nor" => ("reprise-nor-template-v1", &["image", "descriptor"]),
                 _ => return Err(invalid("Unknown bundle component")),
             };
+            if name == "extensions"
+                && (component.files.len() != required.len() || minimum < Version::new(0, 3, 3))
+            {
+                return Err(invalid(
+                    "Core extension migration requires installer 0.3.3 and the full default set",
+                ));
+            }
             if component.format != format
                 || required
                     .iter()
@@ -216,6 +238,11 @@ impl VerifiedBundle {
             .map_err(|e| invalid(e.to_string()))?;
             if helper.bootrom_sha256() != self.manifest.compatibility.bootrom_sha256 {
                 return Err(invalid("Helper BootROM differs from bundle target"));
+            }
+            if self.manifest.components.contains_key("extensions")
+                && !helper.supports_extension_inventory()
+            {
+                return Err(invalid("Migration requires extension inventory support"));
             }
             if !helper.supports_storage_inspection() {
                 return Err(invalid(

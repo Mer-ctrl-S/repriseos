@@ -11,14 +11,15 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from helper_test import MOCK
+from helper_test import INVENTORY_PRINT, INVENTORY_ROWS, MOCK, inventory_files
 
 HERE = Path(__file__).resolve().parents[1]
 READER = HERE.parent / "loader/hfsplus"
 BLOCK = 4096
 
 # The disk is an image file; FAT entry points are never reached on HFS+.
-HARNESS = r"""
+HARNESS = (
+    r"""
 #define TEST_IMPLEMENTATION
 #include "mock.h"
 #include "upload.h"
@@ -129,7 +130,8 @@ int main(int argc, char **argv)
     uint64_t sectors = ftello(disk) / 512;
     const char *mode = argv[2];
     bool drop = !strcmp(mode, "drop");
-    unsigned overwrite = !strcmp(mode, "inspect") || drop ? 2 : !strcmp(mode, "remove") ? 3 :
+    bool inventory = !strcmp(mode, "inventory");
+    unsigned overwrite = inventory || !strcmp(mode, "inspect") || drop ? 2 : !strcmp(mode, "remove") ? 3 :
                          !strcmp(mode, "keep") ? 0 : 1;
     bool staged = !strcmp(mode, "staged"), batch = staged || !strcmp(mode, "batch");
     uint8_t *data = NULL;
@@ -147,6 +149,13 @@ int main(int argc, char **argv)
     memset(test_result.nonce, 7, 16);
     if (!upload_prepare_hfs(sectors)) {
         puts("none");
+        return 0;
+    }
+    if (inventory && !test_result.rc) {
+"""
+    + INVENTORY_PRINT
+    + r"""
+        upload_close();
         return 0;
     }
     if (drop && !test_result.rc) {
@@ -212,6 +221,7 @@ int main(int argc, char **argv)
     return 0;
 }
 """
+)
 
 
 def run(*command, **options):
@@ -528,6 +538,18 @@ extern struct storage_result test_storage;
             self.helper("install", files), [f"rc=0 {path}" for path, _ in files]
         )
         return dict(files)
+
+    @unittest.skipUnless(
+        os.environ.get("REPRISE_TEST_RVX"), "requires a local homebrew RVX"
+    )
+    def test_extension_inventory_does_not_change_volume(self):
+        files = inventory_files(Path(os.environ["REPRISE_TEST_RVX"]).read_bytes())
+        self.assertEqual(
+            self.helper("batch", files), [f"rc=0 {path}" for path, _ in files]
+        )
+        before = self.disk.read_bytes()
+        self.assertEqual(set(self.helper("inventory")), INVENTORY_ROWS)
+        self.assertEqual(self.disk.read_bytes(), before)
 
     def test_upload_creates_folders_and_reads_back(self):
         files = self.install()

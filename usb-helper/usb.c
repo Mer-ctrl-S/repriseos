@@ -23,13 +23,15 @@ static int pending_length = -1;
 static uint32_t activity, return_at;
 static uint8_t status_data[320] USB_DEVBSS_ATTR;
 static uint8_t probe_data[sizeof(struct layout_attempt)] USB_DEVBSS_ATTR;
-_Static_assert(sizeof(struct storage_diagnostics) <= sizeof(status_data), "diagnostics buffer");
+_Static_assert(sizeof(struct storage_diagnostics) <= sizeof(status_data),
+               "diagnostics buffer");
 
-bool upload_usb_control_request(struct usb_ctrlrequest *req, uint8_t *data, size_t capacity)
+bool upload_usb_control_request(struct usb_ctrlrequest *req, uint8_t *data,
+                                size_t capacity)
 {
     const void *descriptor;
-    unsigned size = upload_os_descriptor(req->bRequestType, req->bRequest,
-                                        req->wValue, req->wIndex, &descriptor);
+    unsigned size = upload_os_descriptor(req->bRequestType, req->bRequest, req->wValue,
+                                         req->wIndex, &descriptor);
     if (!size)
         return false;
     size = MIN(size, req->wLength);
@@ -148,9 +150,20 @@ static bool control(struct usb_ctrlrequest *req, uint8_t *data, size_t capacity)
     if (req->wIndex != interface_number)
         return false;
     if (req->bRequestType == 0xa1 && req->bRequest == 0x58 &&
-        req->wValue < upload_probe.count && req->wLength == sizeof(struct layout_attempt)) {
+        req->wValue < upload_probe.count &&
+        req->wLength == sizeof(struct layout_attempt)) {
         memcpy(probe_data, &upload_attempts[req->wValue], sizeof(probe_data));
         usb_core_control_response(USB_CONTROL_ACK, probe_data, sizeof(probe_data));
+        activity = USEC_TIMER;
+        return true;
+    }
+    if (req->bRequestType == 0xa1 && req->bRequest == 0x5a &&
+        req->wLength == sizeof(struct extension_entry)) {
+        const struct extension_entry *entry = upload_extension_entry(req->wValue);
+        if (!entry || UPLOAD_RESULT->state != 4 || UPLOAD_RESULT->rc)
+            return false;
+        memcpy(status_data, entry, sizeof *entry);
+        usb_core_control_response(USB_CONTROL_ACK, status_data, sizeof *entry);
         activity = USEC_TIMER;
         return true;
     }
@@ -166,7 +179,8 @@ static bool control(struct usb_ctrlrequest *req, uint8_t *data, size_t capacity)
     if (req->bRequestType == 0xa1 && req->bRequest == 0x56 &&
         req->wLength == sizeof(upload_diagnostics)) {
         memcpy(status_data, &upload_diagnostics, sizeof(upload_diagnostics));
-        usb_core_control_response(USB_CONTROL_ACK, status_data, sizeof(upload_diagnostics));
+        usb_core_control_response(USB_CONTROL_ACK, status_data,
+                                  sizeof(upload_diagnostics));
         return true;
     }
     if (req->bRequestType == 0xa1 && req->bRequest == 0x52 &&
@@ -226,7 +240,8 @@ int upload_usb(void)
     while (!finished || (return_at && TIME_BEFORE(USEC_TIMER, return_at))) {
         /* Allow Windows to bind WinUSB on the first connection. */
         unsigned timeout = (UPLOAD_RESULT->state == 1 || UPLOAD_RESULT->state == 4)
-                           ? 120000000 : 30000000;
+                               ? 120000000
+                               : 30000000;
         if (TIME_AFTER(USEC_TIMER, activity + timeout)) {
             upload_fail(-415);
             break;

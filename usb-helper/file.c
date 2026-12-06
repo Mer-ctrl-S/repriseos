@@ -26,6 +26,7 @@ static struct {
     uint32_t size;
     uint8_t sha256[32];
 } batch[HFS_BATCH];
+
 static uint64_t data_start, data_end;
 static char temporary[64];
 static bool swept_staging;
@@ -116,7 +117,8 @@ static void prepare_file(void)
     }
     sector_t free_kib;
     if (!fat_size(IF_MV(0, ) NULL, &free_kib) ||
-        (uint64_t)free_kib * 1024 < (uint64_t)current.size + fat_get_cluster_size(IF_MV(0))) {
+        (uint64_t)free_kib * 1024 <
+            (uint64_t)current.size + fat_get_cluster_size(IF_MV(0))) {
         upload_fail(-322);
         return;
     }
@@ -293,6 +295,173 @@ static void remove_installation(void)
     writes_enabled = false;
 }
 
+#define MIGRATION_RECEIPT "/Reprise/Firmware/core-extensions-v1.done"
+#define RECEIPT_DATA "RepriseOS core extensions v1\n"
+#define MAX_EXTENSIONS 200
+#define EXTENSIONS ((struct extension_entry *)UPLOAD_DATA)
+
+static unsigned extension_count;
+static bool have_inventory;
+static uint8_t rvx_prefix[1052], rvx_chunk[2048];
+
+const struct extension_entry *upload_extension_entry(unsigned index)
+{
+    return have_inventory && index <= extension_count ? EXTENSIONS + index : NULL;
+}
+
+static uint32_t little(const uint8_t *p)
+{
+    return p[0] | ((uint32_t)p[1] << 8) | ((uint32_t)p[2] << 16) |
+           ((uint32_t)p[3] << 24);
+}
+
+struct inventory_folder {
+    const char *path;
+    unsigned number;
+};
+
+static void inventory_identity(struct extension_entry *entry, uint64_t bytes,
+                               uint32_t hash)
+{
+    const uint8_t *h = rvx_prefix, *m = h + 28;
+    uint32_t ml = little(h + 16), count = little(h + 20), modules = little(m + 16),
+             sites = little(m + 20);
+    if (little(h) != 0x30585652 || little(h + 4) != 1 || hash != little(h + 24) ||
+        ml < 56 || ml > 1024 || !count || count > 4096 ||
+        28 + ((ml + 3) & ~3u) + count * 20 > bytes || little(m) != 0x464d5652 ||
+        little(m + 4) != 4 || !modules || modules > 15 || modules > count || sites > 8)
+        return;
+    unsigned strings = 56 + modules * 8 + sites * 12, idoff = m[28] | (m[29] << 8);
+    if (little(m + 8) > little(h + 8) ||
+        (little(m + 8) >> 16) != (little(h + 8) >> 16) || m[ml - 1] != 0 ||
+        (m[52] | (m[53] << 8)) > 4 || (m[54] | (m[55] << 8)) > (m[52] | (m[53] << 8)))
+        return;
+    if (strings >= ml || little(m + 24) != ml - strings || idoff >= ml - strings)
+        return;
+    const uint8_t *id = m + strings + idoff;
+    unsigned i = 0;
+    while (i < ml - strings - idoff && i < sizeof entry->id && id[i]) {
+        unsigned c = id[i];
+        if (!(c >= 'a' && c <= 'z') &&
+            !(i && ((c >= '0' && c <= '9') || c == '-' || c == '_')))
+            return;
+        ++i;
+    }
+    if (i && i < sizeof entry->id && i < ml - strings - idoff) {
+        memcpy(entry->id, id, i);
+        entry->sdk = little(h + 8);
+        entry->target = little(h + 12);
+        entry->minimum = little(m + 8);
+    }
+}
+
+static int inventory_file(const char *name, const uint8_t *fork, void *context)
+{
+    struct inventory_folder *folder = context;
+    size_t len = strlen(name);
+    if (len < 5 || strcasecmp(name + len - 4, ".rvx") || !strncmp(name, "._", 2))
+        return 0;
+    if (extension_count == MAX_EXTENSIONS || len >= sizeof EXTENSIONS[0].name)
+        return -358;
+    struct extension_entry *entry = &EXTENSIONS[extension_count++];
+    memset(entry, 0, sizeof *entry);
+    memcpy(entry->name, name, len + 1);
+    entry->folder = folder->number;
+    int input = -1, rc = 0;
+    uint64_t bytes;
+    if (fork) {
+        bytes = 0;
+        for (unsigned i = 0; i < 8; i++)
+            bytes = (bytes << 8) | fork[i];
+    } else {
+        char path[256];
+        size_t parent = strlen(folder->path);
+        memcpy(path, folder->path, parent);
+        path[parent] = '/';
+        memcpy(path + parent + 1, name, len + 1);
+        input = open(path, O_RDONLY);
+        if (input < 0)
+            return -358;
+        bytes = filesize(input);
+    }
+    if (bytes < 84 || bytes > 16u * 1024 * 1024)
+        goto done;
+    uint32_t hash = 2166136261u;
+    for (uint32_t pos = 0; pos < bytes;) {
+        unsigned n = MIN(bytes - pos, sizeof rvx_chunk);
+        if (fork ? hfs_upload_fork_read(fork, pos, rvx_chunk, n) != 0
+                 : read(input, rvx_chunk, n) != (int)n) {
+            rc = -358;
+            goto done;
+        }
+        if (pos < sizeof rvx_prefix)
+            memcpy(rvx_prefix + pos, rvx_chunk, MIN(n, sizeof rvx_prefix - pos));
+        for (unsigned j = pos ? 0 : 28; j < n; j++)
+            hash = (hash ^ rvx_chunk[j]) * 16777619u;
+        pos += n;
+    }
+    inventory_identity(entry, bytes, hash);
+done:
+    if (input >= 0 && close(input))
+        rc = -358;
+    return rc;
+}
+
+static int inventory_extensions(bool mac)
+{
+    bool receipt = false;
+    const char expected[] = RECEIPT_DATA;
+    char actual[sizeof expected];
+    extension_count = 0;
+    have_inventory = false;
+    if (mac) {
+        int exists = hfs_upload_exists(MIGRATION_RECEIPT);
+        if (exists < 0)
+            return exists;
+        if (exists) {
+            uint32_t n = 0;
+            if (hfs_upload_open(MIGRATION_RECEIPT, &n) || n != sizeof expected - 1 ||
+                hfs_upload_read(0, actual, n) || memcmp(actual, expected, n))
+                return -358;
+            receipt = true;
+        }
+    } else if (file_exists(MIGRATION_RECEIPT)) {
+        int f = open(MIGRATION_RECEIPT, O_RDONLY);
+        if (f < 0)
+            return -358;
+        int n = read(f, actual, sizeof actual);
+        if (close(f) || n != (int)sizeof expected - 1 || memcmp(actual, expected, n))
+            return -358;
+        receipt = true;
+    }
+    struct inventory_folder folders[] = {{"/Reprise/Extensions", 1},
+                                         {"/Revola/Extensions", 2}};
+    for (unsigned i = 0; i < 2; ++i) {
+        struct inventory_folder *folder = &folders[i];
+        int rc = 0;
+        if (mac)
+            rc = hfs_upload_list(folder->path, inventory_file, folder);
+        else if (dir_exists(folder->path)) {
+            DIR *dir = opendir(folder->path);
+            if (!dir)
+                return -358;
+            struct DIRENT *ent;
+            while ((ent = readdir(dir)) && !rc) {
+                if (!(dir_get_info(dir, ent).attribute & ATTR_DIRECTORY))
+                    rc = inventory_file(ent->d_name, NULL, folder);
+            }
+            if (closedir(dir))
+                rc = -358;
+        }
+        if (rc)
+            return rc;
+    }
+    memset(EXTENSIONS + extension_count, 0, sizeof EXTENSIONS[0]);
+    EXTENSIONS[extension_count].folder = receipt ? 3 : 0;
+    have_inventory = true;
+    return 0;
+}
+
 /* The same report as remove_installation, in one catalog rebuild. HFS+
    uploads leave no unfinished files. */
 static int remove_hfs_installation(void)
@@ -360,6 +529,11 @@ bool upload_prepare_hfs(uint64_t sectors)
             return true;
         }
         STORAGE_RESULT->existing_files = companion | (osos << 1);
+        rc = inventory_extensions(true);
+        if (rc) {
+            upload_fail(rc);
+            return true;
+        }
     } else {
         rc = remove_hfs_installation();
         if (rc) {
@@ -416,11 +590,16 @@ void upload_prepare(uint64_t start, uint64_t end, unsigned bytes)
     STORAGE_RESULT->free_bytes = (uint64_t)free_kib * 1024;
     STORAGE_RESULT->sector_bytes = bytes;
     STORAGE_RESULT->existing_files = 0;
-    if (current.overwrite == 2)
+    if (current.overwrite == 2) {
+        int rc = inventory_extensions(false);
+        if (rc) {
+            upload_fail(rc);
+            return;
+        }
         STORAGE_RESULT->existing_files =
             file_exists("/Reprise/Firmware/loader.bin") |
             (file_exists("/Reprise/Firmware/reprise.bin") << 1);
-    else
+    } else
         remove_installation();
     UPLOAD_RESULT->state = 4;
 }

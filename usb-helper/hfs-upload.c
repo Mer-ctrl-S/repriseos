@@ -530,6 +530,71 @@ int hfs_upload_exists(const char *path)
     return walk_path(path, false, false, NULL);
 }
 
+struct list_context {
+    uint32_t parent;
+    hfs_list_file visit;
+    void *arg;
+};
+
+static int list_file(const uint8_t *rec, unsigned bytes, void *arg)
+{
+    struct list_context *ctx = arg;
+    unsigned key = u16(rec) + 2;
+    if (u32(rec + 2) != ctx->parent || u16(rec + key) != 2)
+        return 0;
+    if (bytes < key + 168)
+        return ROOT_RECORD;
+    unsigned chars = u16(rec + 6);
+    /* Only RVX filenames are relevant to the installed package inventory. */
+    if (chars < 4)
+        return 0;
+    const uint8_t *ext = rec + 8 + 2 * (chars - 4);
+    if (u16(ext) != '.' || (u16(ext + 2) | 32) != 'r' || (u16(ext + 4) | 32) != 'v' ||
+        (u16(ext + 6) | 32) != 'x')
+        return 0;
+    char name[192];
+    unsigned used = 0;
+    for (unsigned i = 0; i < chars; ++i) {
+        uint32_t c = u16(rec + 8 + 2 * i);
+        if (c >= 0xd800 && c <= 0xdbff && i + 1 < chars) {
+            uint32_t lo = u16(rec + 8 + 2 * (i + 1));
+            if (lo >= 0xdc00 && lo <= 0xdfff) {
+                c = 0x10000 + ((c - 0xd800) << 10) + lo - 0xdc00;
+                ++i;
+            }
+        }
+        unsigned n = c < 128 ? 1 : c < 2048 ? 2 : c < 65536 ? 3 : 4;
+        if (!c || (c >= 0xd800 && c <= 0xdfff) || used + n >= sizeof name)
+            return UNSUPPORTED;
+        name[used + n - 1] = (char)c;
+        if (n > 1) {
+            for (unsigned j = n - 1; j; --j) {
+                name[used + j] = (char)(128 | (c & 63));
+                c >>= 6;
+            }
+            name[used] = (char)((n == 2 ? 192 : n == 3 ? 224 : 240) | c);
+        }
+        used += n;
+    }
+    name[used] = 0;
+    return ctx->visit(name, rec + key + 88, ctx->arg);
+}
+
+int hfs_upload_list(const char *folder, hfs_list_file visit, void *arg)
+{
+    const uint8_t *value;
+    int rc = walk_path(folder, false, true, &value);
+    if (rc != 1)
+        return rc;
+    struct list_context ctx = {u32(value + 8), visit, arg};
+    return visit_leaves(list_file, &ctx);
+}
+
+int hfs_upload_fork_read(const uint8_t *fork, uint32_t pos, void *data, unsigned len)
+{
+    return fork_io(fork, pos, data, len, false) ? 0 : BAD_IO;
+}
+
 struct run {
     uint32_t start, blocks;
 };
