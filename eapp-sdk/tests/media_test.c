@@ -9,10 +9,10 @@
  * destroyed again; only plain RGB565 thumbnails become bitmaps; a queued
  * track carries its own duration. */
 
+#include "eapp_draw.h"
+#include "eapp_media.h"
 #include "osos-2.0.5.h"
 #include "platform.h"
-#include "eapp_media.h"
-#include "eapp_draw.h"
 #include <assert.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -238,22 +238,22 @@ void GameMetadata_LibraryReset(int32_t library)
     built_lists = 0;
 }
 
-/* The order selector each SetOrderMode entry writes; a reset keeps it. */
+/* The order selector each order entry writes; a reset keeps it. */
 static int order_selector = -1;
 
-#define SET_ORDER(n)                                                                           \
-    void GameMetadata_LibrarySetOrderMode##n(int32_t library)                                  \
+#define SET_ORDER(name, selector)                                                              \
+    void GameMetadata_Library##name(int32_t library)                                           \
     {                                                                                          \
         assert(object(library, LIBRARY));                                                      \
-        order_selector = n;                                                                    \
+        order_selector = selector;                                                             \
         built_lists = 0;                                                                       \
     }
-SET_ORDER(0)
-SET_ORDER(1)
-SET_ORDER(2)
-SET_ORDER(3)
-SET_ORDER(4)
-SET_ORDER(5)
+SET_ORDER(SetGenreOrder, 0)
+SET_ORDER(SetArtistOrder, 1)
+SET_ORDER(SetComposerOrder, 2)
+SET_ORDER(SetAlbumOrder, 3)
+SET_ORDER(SetTitleOrder, 4)
+SET_ORDER(SetDatabaseOrder, 5)
 
 void GameMetadata_LibrarySetKindMasks(int32_t library, uint32_t include, uint32_t exclude)
 {

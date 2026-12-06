@@ -1,9 +1,9 @@
 /* SPDX-License-Identifier: MIT */
 /* Adapted from RepriseOS game-sdk/runtime/display.c (8fc840d) by lgreitis. */
 
+#include "eapp_abi.h"
 #include "osos-2.0.5.h"
 #include "platform.h"
-#include "eapp_abi.h"
 
 #define FIELD(base, offset, type) (*(const type *)((const uint8_t *)(base) + (offset)))
 

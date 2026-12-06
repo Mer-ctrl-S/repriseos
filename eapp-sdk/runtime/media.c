@@ -175,16 +175,16 @@ void eapp_media_select_playlist(const struct eapp_media_playlist *playlist)
     }
 }
 
-/* Each SetOrderMode entry writes its number to the browser's order selector,
- * which picks the sort fields of the tracks list. */
+/* Each order entry writes its order selector to the browser, which picks the
+ * sort fields of the tracks list. */
 void eapp_media_set_order(enum eapp_media_order order)
 {
     static void (*const set[])(int32_t) = {
-        [EAPP_MEDIA_ORDER_LIST] = GameMetadata_LibrarySetOrderMode5,
-        [EAPP_MEDIA_ORDER_TITLE] = GameMetadata_LibrarySetOrderMode4,
-        [EAPP_MEDIA_ORDER_ARTIST] = GameMetadata_LibrarySetOrderMode1,
-        [EAPP_MEDIA_ORDER_ALBUM] = GameMetadata_LibrarySetOrderMode3,
-        [EAPP_MEDIA_ORDER_GENRE] = GameMetadata_LibrarySetOrderMode0,
+        [EAPP_MEDIA_ORDER_LIST] = GameMetadata_LibrarySetDatabaseOrder,
+        [EAPP_MEDIA_ORDER_TITLE] = GameMetadata_LibrarySetTitleOrder,
+        [EAPP_MEDIA_ORDER_ARTIST] = GameMetadata_LibrarySetArtistOrder,
+        [EAPP_MEDIA_ORDER_ALBUM] = GameMetadata_LibrarySetAlbumOrder,
+        [EAPP_MEDIA_ORDER_GENRE] = GameMetadata_LibrarySetGenreOrder,
     };
     if ((unsigned)order < sizeof set / sizeof set[0] && open_library() >= 0) {
         set[order](library);

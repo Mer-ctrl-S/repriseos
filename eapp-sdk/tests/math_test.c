@@ -4,12 +4,11 @@
  * sine and cosine over a turn, the square root over its range and the
  * curves' ends and shape. */
 
+#include "eapp_math.h"
 #include <assert.h>
 #include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
-
-#include "eapp_math.h"
 
 #ifndef M_PI
 #define M_PI 3.14159265358979323846

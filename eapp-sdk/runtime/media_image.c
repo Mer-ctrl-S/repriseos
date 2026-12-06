@@ -5,9 +5,9 @@
  * and stops the iPod for an id the table lacks, so the runtime only asks
  * about the ids the table holds, and draws only plain RGB565. */
 
+#include "eapp_draw.h"
 #include "osos-2.0.5.h"
 #include "platform.h"
-#include "eapp_draw.h"
 
 #define HANDLE EAPP_MEDIA_HANDLE
 #define OBJECT EAPP_MEDIA_OBJECT

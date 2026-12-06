@@ -7,9 +7,9 @@
  * launch and restores them when the app ends, except the volume and an EQ
  * set with set_eq. */
 
-#include "osos-2.0.5.h"
 #include "eapp.h"
 #include "eapp_abi.h"
+#include "osos-2.0.5.h"
 
 _Static_assert(EAPP_MUSIC_STOPPED == GamePlaybackState_Stopped, "stopped");
 _Static_assert(EAPP_MUSIC_PLAYING == GamePlaybackState_Playing, "playing");

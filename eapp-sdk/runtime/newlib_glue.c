@@ -3,7 +3,6 @@
 
 #include "eapp.h"
 #include "eapp_libc.h"
-
 #include <errno.h>
 #include <fcntl.h>
 #include <reent.h>

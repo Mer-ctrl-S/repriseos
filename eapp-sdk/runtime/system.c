@@ -3,8 +3,8 @@
 /* The host's device services: the backlight, the power source, the platform,
  * the user's language, the package name and the debug console. */
 
-#include "osos-2.0.5.h"
 #include "eapp.h"
+#include "osos-2.0.5.h"
 
 _Static_assert(EAPP_PLATFORM_IPOD_VIDEO == GamesPlatform_IPodVideo, "video");
 _Static_assert(EAPP_PLATFORM_NANO_3G == GamesPlatform_Nano3G, "nano");

@@ -4,9 +4,8 @@
  * '-' and '0' flags, a width, a '.' precision for %s, and 'l' accepted and
  * ignored since long is 32 bits. */
 
-#include <stdarg.h>
-
 #include "platform.h"
+#include <stdarg.h>
 
 struct writer {
     char *out;

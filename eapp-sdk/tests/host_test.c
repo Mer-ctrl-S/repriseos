@@ -10,10 +10,10 @@
  * app's memory while the host plays them; a settings value follows the
  * host's size protocol. */
 
+#include "eapp_media.h"
 #include "osos-2.0.5.h"
 #include "platform.h"
 #include "runtime.h"
-#include "eapp_media.h"
 #include <assert.h>
 #include <stdarg.h>
 #include <stdio.h>

@@ -1,8 +1,8 @@
 /* SPDX-License-Identifier: MIT */
 /* Adapted from RepriseOS game-sdk/runtime/time.c (8fc840d) by lgreitis. */
 
-#include "osos-2.0.5.h"
 #include "eapp.h"
+#include "osos-2.0.5.h"
 
 static uint32_t start_us, last_us, elapsed_ms, remainder_us;
 

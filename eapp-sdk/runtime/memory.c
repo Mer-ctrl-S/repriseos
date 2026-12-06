@@ -1,9 +1,9 @@
 /* SPDX-License-Identifier: MIT */
 /* Adapted from RepriseOS game-sdk/runtime/memory.c (8fc840d) by lgreitis. */
 
+#include "eapp.h"
 #include "osos-2.0.5.h"
 #include "platform.h"
-#include "eapp.h"
 
 /* Every block carries its requested size, so realloc can shrink in place and
  * copy on growth; the host's blocks have no header of their own. */

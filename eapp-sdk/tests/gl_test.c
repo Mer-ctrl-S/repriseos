@@ -5,15 +5,14 @@
  * parameters reach the scalar entry. On its own because gl.h's buffer types
  * differ from the symbols header's on a 64-bit host. */
 
+#include "eapp_draw.h"
+#include "eapp_gl.h"
 #include <GLES/gl.h>
 #include <assert.h>
 #include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-
-#include "eapp_draw.h"
-#include "eapp_gl.h"
 
 /* The host's GL entries gl.c builds on: each records its arguments. */
 static GLenum gl_target, gl_pname;

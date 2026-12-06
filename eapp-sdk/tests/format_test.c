@@ -4,11 +4,10 @@
  * widths and precision, truncation that returns the full length and cuts
  * before a UTF-8 character, and eapp_logf reaching eapp_log. */
 
+#include "eapp.h"
 #include <assert.h>
 #include <stdio.h>
 #include <string.h>
-
-#include "eapp.h"
 
 static char logged[EAPP_LOG_SIZE + 8];
 
