@@ -1,10 +1,10 @@
 # Sound
 
-Up to 32 sounds can be loaded at once. Up to 8 of them play together over the music. The host resamples them to the output rate. It takes 8-bit signed or 16-bit little-endian PCM, 1 or 2 channels, `EAPP_SOUND_RATE_MIN` to `EAPP_SOUND_RATE_MAX` Hz (8000 to 48000).
+Up to 32 sounds can be loaded at once. Up to 8 of them play together over the music. When all 8 play, a new sound takes the oldest voice. The host resamples them to the output rate. It takes 8-bit signed or 16-bit little-endian PCM, 1 or 2 channels, `EAPP_SOUND_RATE_MIN` to `EAPP_SOUND_RATE_MAX` Hz (8000 to 48000).
 
 | Call | |
 |---|---|
-| `eapp_sound_load(path)` | Loads a WAV file of the package in plain PCM (format 1). Float and extensible WAVs return NULL. 8-bit WAV samples are converted to signed on load. The sound keeps its own copy |
+| `eapp_sound_load(path)` | Loads a WAV file of the package in plain PCM (format 1). Returns NULL when the file is missing or is not a plain PCM WAV in range, when 32 sounds exist, or when the heap is full. 8-bit WAV samples are converted to signed on load. The sound keeps its own copy |
 | `eapp_sound_create(pcm, bytes, rate, channels, bits)` | Plays from a buffer of the app. Keep the buffer valid until the sound is freed. Keep it valid also until every sound naming it as `next` is freed. Other formats return NULL |
 | `eapp_sound_play` | Starts from the beginning. A sound that is playing restarts |
 | `eapp_sound_stop`, `pause`, `resume` | Stop, pause or resume the sound. `eapp_sound_playing` returns 0 for a paused sound |
@@ -31,7 +31,7 @@ A `next` link stays set. A freed `next` sound keeps playing in its turn until ev
 
 ## Streams
 
-A stream plays PCM the app produces as it runs, such as an emulator's sound chip. It holds one of the 32 sounds until freed. It holds a voice while it plays. When all 8 voices play, a new sound takes the stream's voice first.
+A stream plays PCM the app produces as it runs, such as an emulator's sound chip. It holds one of the 32 sounds until freed. It holds a voice while it plays. As the oldest voice, the stream's voice is the first one taken.
 
 | Call | |
 |---|---|
@@ -41,4 +41,4 @@ A stream plays PCM the app produces as it runs, such as an emulator's sound chip
 | `eapp_sound_stream_set_volume` | As `eapp_sound_set_volume` |
 | `eapp_sound_stream_free` | Stops and frees the stream |
 
-Playback starts once half the ring holds samples. Write in every frame callback. A late write leaves a gap of silence. Size the ring for a few callbacks, such as 4,096 frames (186 ms at 22,050 Hz). When another sound takes the stream's voice, the stream starts over at the next write or space call.
+Playback starts once half the ring holds samples. Write in every frame callback. A late write leaves a gap of silence. Writing then resumes at the play position. Size the ring for a few callbacks, such as 4,096 frames (186 ms at 22,050 Hz). When another sound takes the stream's voice, the stream starts over at the next write or space call.

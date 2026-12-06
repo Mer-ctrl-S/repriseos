@@ -10,9 +10,9 @@ The frame's buffer is the surface's colour buffer. GL and [drawing](drawing.md) 
 
 - Call `glFinish` before drawing calls go over GL output, and before the app copies GL output. Without it, drawing calls land under the GL output.
 - The surface has two buffers. [Drawing](drawing.md#redrawing) gives the redraw rule.
-- The colour buffer's first row is the top of the screen. GL puts the bottom there. A plain projection shows upside down against the drawing calls.
+- The colour buffer's first row is the top of the screen. GL treats that row as the bottom. A plain projection shows upside down against the drawing calls.
 
-`eapp_gl_perspective(fovy_degrees, near, far)` and `eapp_gl_ortho_screen()` set a projection with top and bottom swapped. They make the front face clockwise. A counter-clockwise model stays a front face. The field of view is above 0 and below 180 degrees. `ortho_screen` maps GL coordinates to screen pixels, y down from the top left, like the drawing calls. Both leave `GL_MODELVIEW` current.
+`eapp_gl_perspective(fovy_degrees, near, far)` and `eapp_gl_ortho_screen()` set a projection with top and bottom swapped. They set the front face to clockwise to match the flip. A counter-clockwise model keeps its front faces. The field of view is above 0 and below 180 degrees. `ortho_screen` maps GL coordinates to screen pixels, y down from the top left, like the drawing calls. Both leave `GL_MODELVIEW` current.
 
 ## Textures
 

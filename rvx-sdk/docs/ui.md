@@ -62,7 +62,7 @@ Each `rv_pane` of `RV_SCREEN_LIST_PANES` gives the caption and icon shown while 
 | `.caption`, `.bitmap` | the line of text and the icon beside a list in the split layout |
 | `.opened` | runs after the screen was pushed |
 | `.closed` | runs after the screen closed for good; on a canvas, after the last call of its draw callback, so free drawing resources there |
-| `.settled` | for a slider or canvas, runs once per push when the open transition ended |
+| `.settled` | for a slider or canvas, runs once per push when the open transition ended. With `RV_TRANSITION_REVEAL` the title bar starts to drop in then, in 90 ms |
 | `.dynamic.detail` | `RV_DETAIL_BESIDE` (the default), `RV_DETAIL_BELOW` or `RV_DETAIL_BELOW_SUBMENU` for a dynamic list's detail text |
 
 | `.transition` | Opens |
@@ -157,7 +157,7 @@ The extension closes the screen with `rv_ui_pop` once the work is done.
 
 ## Canvases
 
-A canvas draws with the `rv_gfx_` exports inside its draw callback. Call the drawing exports only inside the draw callback. `rv_gfx_color`, `rv_gfx_mix`, `rv_gfx_stock_text` and `rv_gfx_stock_tint` work anywhere.
+A canvas draws with the `rv_gfx_` exports inside its draw callback. Outside it they draw nothing. There `rv_gfx_measure` and `rv_gfx_line_height` return 0. `rv_gfx_color`, `rv_gfx_mix`, `rv_gfx_stock_text` and `rv_gfx_stock_tint` work anywhere.
 
 | Call | Draws or returns |
 |---|---|

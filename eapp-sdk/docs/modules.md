@@ -39,7 +39,7 @@ eapp_module_free(physics);
 
 - the file is missing or holds no module,
 - the module was built for another image,
-- the module is larger than the free heap.
+- the heap has no free block that large.
 
 `eapp_module_free` frees the block. Every pointer into the module becomes invalid: its functions, strings and data.
 
@@ -57,6 +57,6 @@ eapp_module_free(physics);
 
 ## Memory
 
-A loaded module takes its text, data and bss in one heap block. Loaded modules and the app's data share the `HEAP_KIB` heap. Put code used in different phases into separate modules and load them in turn. `eapp-pack` prints each module's block size and relocation count.
+A loaded module takes its text, data and bss in one heap block. Loaded modules and the app's data share the `HEAP_KIB` heap. Loading needs no heap beyond the module's block. Put code used in different phases into separate modules and load them in turn. `eapp-pack` prints each module's block size and relocation count.
 
 The format is in [Image](image.md).

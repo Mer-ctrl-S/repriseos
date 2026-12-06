@@ -78,7 +78,7 @@ In a table, each `eapp_table_column` places its heading and cells by `align` acr
 
 In a page, the page keeps `offset` between 0 and the lines beyond the region once a draw has counted them. Lines are `line_height` pixels apart. A `line_height` of 0 means `EAPP_PAGE_LINE_HEIGHT` (8) font pixels.
 
-In a dialog, options that the region is too narrow for share its width. Their text is cut at their edges.
+In a dialog, options that do not fit side by side share the region's width equally. Their text is cut at their edges.
 
 ## File picker
 

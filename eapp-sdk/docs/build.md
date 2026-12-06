@@ -6,7 +6,7 @@ An app's `Makefile` sets the variables below and includes `$(SDK)/eapp.mk`. `mak
 |---|---|
 | `ID` | The package's folder name. Ids share one namespace with extensions |
 | `NAME` | What Extras lists |
-| `KIND` | `game` or `app`, `game` by default. `eapp-pack --zip` puts the folder under `Reprise/Games/` or `Reprise/Apps/` by it. The folder you copy the package to decides where it is listed |
+| `KIND` | `game` or `app`, `game` by default. `eapp-pack --zip` uses it to pick `Reprise/Games/` or `Reprise/Apps/`. The folder you copy the package to decides where it is listed |
 | `SOURCES` | C sources, built freestanding without a C library |
 | `ICON` | A 55 x 55 8-bit RGB or RGBA PNG |
 | `HEAP_KIB` | The app's heap in KiB, 5120 by default. The host treats larger values as 5120 |
@@ -14,7 +14,7 @@ An app's `Makefile` sets the variables below and includes `$(SDK)/eapp.mk`. `mak
 | `FILES` | Data files copied into the package. Each keeps its relative path, and the app reads it by that path |
 | `IMAGES` | PNGs packed as RGB565 pictures. `art/tiles.png` becomes `art/tiles.eimg`. Transparent pixels become the colour key. `images.h` gets `EAPP_IMAGE_TILES`, `EAPP_IMAGE_TILES_WIDTH` and `EAPP_IMAGE_TILES_HEIGHT` |
 | `IMAGES_ALPHA` | PNGs packed as RGBA4444 textures for [OpenGL ES](opengl.md) |
-| `IMAGE_PACKS` | Pack names. `<name>_IMAGES` and `<name>_IMAGES_ALPHA` list each pack's PNGs. Each pack is written as `<name>.epak`. `images.h` gets `EAPP_PACK_<NAME>` and an `EAPP_PACK_<NAME>_<STEM>` index per entry. It also gets `EAPP_IMAGE_<STEM>_WIDTH` and `_HEIGHT` per entry |
+| `IMAGE_PACKS` | Pack names. `<name>_IMAGES` and `<name>_IMAGES_ALPHA` list each pack's PNGs. Each pack is written as `<name>.epak`. `images.h` gets `EAPP_PACK_<NAME>` and an `EAPP_PACK_<NAME>_<STEM>` index per entry. It also gets `EAPP_IMAGE_<STEM>_WIDTH` and `EAPP_IMAGE_<STEM>_HEIGHT` per entry |
 | `MODULES` | Module names. `<name>_SOURCES` lists each module's sources, packed as `<name>.emod`. See [Modules](modules.md) |
 | `NAMES` | A TOML file with the name per language, such as `de_DE = "Hallo"`. The keys are the locales under [Device](device.md). Other languages show `NAME`. Needs Python 3.11 |
 | `EXTRA_CFLAGS`, `EXTRA_LDFLAGS` | Added to the compile and link flags |
@@ -44,9 +44,9 @@ A generated source goes into `SOURCES` with its path, such as `gen/tiles.c`. Giv
 
 ## Thumb
 
-`THUMB := yes` compiles the app's and its modules' C sources as Thumb code, which is smaller than ARM. Files in `ARM_SOURCES` or `<name>_ARM_SOURCES` stay ARM.
+`THUMB := yes` compiles the app's and its modules' C sources as Thumb code. Thumb code is smaller than ARM. Files in `ARM_SOURCES` or `<name>_ARM_SOURCES` stay ARM.
 
-Some host functions return in ARM state, which crashes a Thumb caller. Thumb code calls the host through the SDK's functions. Only files in `ARM_SOURCES` may call host imports directly. The OpenGL ES functions are safe to call from Thumb code.
+Some host functions return in ARM state. A Thumb caller crashes on that return. Thumb code calls the host through the SDK's functions. Only files in `ARM_SOURCES` may call host imports directly. The OpenGL ES functions are safe to call from Thumb code.
 
 An app with its own link step adds `-mthumb` to its own compile rules. `THUMB` builds the runtime the way Thumb code needs.
 
@@ -59,7 +59,9 @@ An app that needs newlib compiles `runtime/newlib_glue.c` with its sources. The 
 - `malloc` to the app's heap,
 - `open`, read only, to package files,
 - `write` on the standard streams to `eapp_libc_write`,
-- `exit` to `eapp_libc_exit`, which must unwind to the current callback.
+- `exit` to `eapp_libc_exit`.
+
+`eapp_libc_exit` must unwind to the current callback.
 
 Do setup in `init`. The runtime skips `atexit` handlers, `.init_array`, C++ static constructors and constructor attributes.
 
@@ -69,6 +71,7 @@ To link such an app:
 2. Write your own rule for `$(OUT)/$(ID).elf` with `EAPP_ARCH_FLAGS`, `EAPP_CFLAGS`, `EAPP_LDFLAGS`, `$(EAPP_STARTUP)` and `$(EAPP_RUNTIME)`. Link `-lgcc` and your libraries.
 3. With modules, also link `$(OUT)/modules.ld`. `EAPP_LDFLAGS` carries `--build-id=md5` when `MODULES` is set.
 4. Keep a library you build once, such as newlib, outside `$(OUT)`. `make clean` removes `$(OUT)`.
-5. The app ships newlib's object code and notices.
+
+The app ships newlib's object code and notices.
 
 `eapp.mk` turns that ELF into the image and the package. It links and packs the modules too.

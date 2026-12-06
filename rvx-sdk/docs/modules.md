@@ -173,5 +173,7 @@ A handler that picks a view by id passes the id through `rv_ui_stock_view` first
 - `rv_resource_bmap_update(self, id, bmap)` copies a BMap of the same size over it in place. The views on it draw the new pixels when they next redraw.
 - A BMap of another size replaces the copy under the same id. First point every view that shows the id elsewhere.
 - The copy stays until the iPod restarts, as a string resource does.
+- `rv_resource_string` and `rv_resource_bmap` return 0 when the ids or the heap run out.
+- `rv_resource_bmap` and `rv_resource_bmap_update` return 0 for a partial BMap.
 - Each string or bitmap resource takes one of the extension's resource ids; see [Resource ids](ui.md#resource-ids).
 - Make a copy built from stock artwork again when [`rv_ui_redraw_count()`](ui.md#redraws) changes.

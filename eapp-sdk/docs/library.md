@@ -22,7 +22,7 @@ The lists are `EAPP_MEDIA_ARTISTS`, `ALBUMS`, `GENRES`, `COMPOSERS`, `TV_SHOWS`,
 | `eapp_media_track_set_rating`, `set_bookmark_ms`, `count_play`, `count_skip` | Write to the library. Ratings are 0 to `EAPP_MEDIA_RATING_MAX` |
 | `eapp_media_playlist_remove_track` | Removes an entry from a playlist |
 
-Objects live in the iPod's memory, outside the app's heap. Close each one when it leaves the screen. Open only the tracks on screen. The host frees the rest when the app ends.
+Objects live in the iPod's memory, outside the app's heap. Close each one when it leaves the screen. Keep open only the objects on screen. The host frees the rest when the app ends.
 
 Text fields are copied as UTF-8. A field that is too long is cut before the first character that overflows. The call returns the full length. A result of `capacity` or more means the text was cut. `EAPP_MEDIA_TEXT_SIZE` fits every track field except a podcast URL.
 

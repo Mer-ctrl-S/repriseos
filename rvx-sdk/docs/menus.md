@@ -113,6 +113,8 @@ static const struct rv_row rows[] = {
 };
 ```
 
+The guest's entry:
+
 ```c
 RV_MENU_ENTRY(RV_MENU_SETTINGS, RV_SETTINGS_EQ, RV_ROW_SETTING("Crossfeed", KEY_MODE),
               .pane = RV_PANE(.caption_text = caption, .bitmap = RV_BITMAP("icon")),

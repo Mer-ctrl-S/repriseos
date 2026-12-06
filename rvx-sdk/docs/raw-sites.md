@@ -28,8 +28,9 @@ A failed check returns `RV_BAD_SITE`. A word other than the expected one returns
 
 | Refusal in Settings > Extensions | Cause |
 |---|---|
-| Site mismatch | the address is outside the OSOS image below the heap, or holds a word other than the expected one |
-| Conflict | the address lies inside a named core site or another extension's raw site |
+| Site mismatch | the address holds a word other than the expected one |
+| Conflict | the address is another extension's raw site; the refusal names that extension |
+| Failed | the address is outside the OSOS image below the heap, a core site or one of the core's own patches |
 | No memory | the pool of eight is used up |
 
 A released site can be bound again once its last handler is unbound.
