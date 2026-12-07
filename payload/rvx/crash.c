@@ -66,6 +66,8 @@ int rvx_crash_owner(const struct panic_frame *f, struct cfw_crash_owner *out)
     out->content = p->hash;
     copy_text(out->id, p->id, sizeof out->id);
     copy_text(out->name, manifest_text(p, p->manifest->text[1]), sizeof out->name);
+    copy_text(out->repository, manifest_text(p, p->manifest->text[6]),
+              sizeof out->repository);
     const char *file = p->path;
     for (const char *c = p->path; *c; c++)
         if (*c == '/')

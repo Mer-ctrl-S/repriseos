@@ -11,7 +11,10 @@ manifest.toml:
     version = "0.1.0"
     author = "Who"
     license = "GPL-3.0-only"     # GPL-3.0 compatible
-    api = "2.4"                  # the oldest core API major.minor the extension runs on
+    repository = "https://github.com/who/what"
+                                 # where to report problems, at most 167 characters;
+                                 # the crash screen shows it when this extension crashes
+    api = "2.5"                  # the oldest core API major.minor the extension runs on
     stability = "beta"           # optional: alpha, beta or stable, the author's word
     category = "effects"         # where Settings > Extensions lists it: effects, media,
                                  # system, other, or library: one module, no sites or
@@ -94,15 +97,15 @@ import sys
 import bitmap
 
 MAGIC = 0x464D5652  # RVMF
-VERSION = 4
+VERSION = 5
 STABILITY = {"alpha": 1, "beta": 2, "stable": 3}  # flags bits 0-1
 # Settings > Extensions lists a category per row, in this order, libraries last.
 CATEGORIES = {"effects": 1, "media": 2, "system": 3, "other": 4, "library": 5}
 # Magic, version, api, flags, module and site counts and string bytes; the offsets
-# of the six texts, the note, the first content folder and the first library id;
+# of the seven texts, the note, the first content folder and the first library id;
 # the category; the folder count; the library count and how many of those, last in
 # the list, are optional.
-HEADER = struct.Struct("<7I10HI2H")
+HEADER = struct.Struct("<7I14H")
 # Name, trigger, screen count and first screen, preload class, a reserved 0.
 MODULE = struct.Struct("<HBBHBB")
 SITE = struct.Struct("<IIBBH")
@@ -111,7 +114,15 @@ MAX_SITES = 8
 RUNTIME_BASE = 0x08000000
 NATIVE_HEAP_BASE = 0x08B3B1B0  # OSOS 2.0.5; raw sites lie below it
 TRIGGERS = {"always": 0, "screen": 1, "manual": 2}
-TEXT_FIELDS = ("id", "name", "description", "version", "author", "license")
+TEXT_FIELDS = (
+    "id",
+    "name",
+    "description",
+    "version",
+    "author",
+    "license",
+    "repository",
+)
 ID_PATTERN = re.compile(r"[a-z][a-z0-9_-]{0,31}")
 # The core's own id, which owns its bitmap assets and names the library the
 # core answers itself; no extension may take it.
@@ -132,6 +143,8 @@ ASSET_KEYS = {"name", "file", "preload", "compress", "kind"}
 PRELOAD = ("always", "optional", "never")
 # What a path in a generated makefile cannot hold.
 FILE_UNSAFE = re.compile(r"[\s$#:%;\\|*?\[\]()]")
+# The crash report keeps up to 159 characters after https://.
+REPOSITORY_PATTERN = re.compile(r"https://[!-~]{1,159}")
 CONTENT_PATTERN = re.compile(r"[A-Z][a-z0-9]{1,15}")
 # The core's folders; the pattern fixes the case, so an exact match covers FAT's.
 CONTENT_RESERVED = {"Extensions", "Data", "Settings", "Firmware", "Crashes"}
@@ -141,7 +154,7 @@ LIBRARIES_KEYS = {"required", "optional"}
 # RVX_API_LAYOUT in payload/rvx/internal.h: the minor that last changed a struct
 # an extension fills in, and the oldest api a manifest packed with this SDK
 # names.
-OLDEST_API = 2 << 16 | 4
+OLDEST_API = 2 << 16 | 5
 EXPORT_PATTERN = re.compile(r"[A-Za-z_][A-Za-z0-9_]*")
 LICENSES = {
     "GPL-3.0-only",
@@ -249,6 +262,8 @@ def compile_manifest(document):
             raise ValueError(f"missing {field}")
     if not isinstance(document.get("note", ""), str):
         raise ValueError("note is a string")
+    if not REPOSITORY_PATTERN.fullmatch(document["repository"]):
+        raise ValueError("repository is an https:// URL of at most 167 characters")
     if "api" not in document:
         raise ValueError("missing api")
     if (

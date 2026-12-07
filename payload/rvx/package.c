@@ -9,7 +9,7 @@
 #include "../../rvx-sdk/rv_debug.h"
 #include "../../rvx-sdk/reprise.h"
 
-/* RVX format 1 and RVMF version 4, as emitted by RVX SDK 1.89. */
+/* RVX format 1 and RVMF version 5. */
 struct rvx_header {
     uint32_t magic, format, sdk_api, firmware, manifest_bytes, entries, hash;
 };
@@ -166,7 +166,7 @@ static int inspect(Pkg *p, void *f)
     if (!m)
         return RVX_FAIL_NO_MEMORY;
     rvx_count_alloc(p, metadata);
-    if (!read_exact(f, m, metadata) || m->magic != 0x464d5652 || m->version != 4)
+    if (!read_exact(f, m, metadata) || m->magic != 0x464d5652 || m->version != 5)
         return RVX_FAIL_UNREADABLE;
     if ((m->minimum_api >> 16) != RVX_API_MAJOR)
         return RVX_FAIL_INCOMPATIBLE;
@@ -184,7 +184,15 @@ static int inspect(Pkg *p, void *f)
         p->strings[m->strings - 1] || !strings_valid(p, m->text[0], 1) ||
         !strings_valid(p, m->content, m->content_count) ||
         !content_valid(p, m->content, m->content_count) ||
-        !strings_valid(p, m->libraries, m->library_count))
+        !strings_valid(p, m->libraries, m->library_count) ||
+        !strings_valid(p, m->text[6], 1))
+        return RVX_FAIL_UNREADABLE;
+    /* The crash screen shows the repository after its https://. */
+    const char *repository = p->strings + m->text[6];
+    for (const char *scheme = "https://"; *scheme; scheme++, repository++)
+        if (*repository != *scheme)
+            return RVX_FAIL_UNREADABLE;
+    if (!*repository)
         return RVX_FAIL_UNREADABLE;
     const char *id = p->strings + m->text[0];
     if (*id < 'a' || *id > 'z')
@@ -303,7 +311,7 @@ int reprise_extension(uint32_t index, struct reprise_extension *out)
     out->description = manifest_text(p, 2);
     out->version = manifest_text(p, 3);
     out->author = manifest_text(p, 4);
-    out->note = manifest_text(p, 6);
+    out->note = manifest_text(p, 7);
     out->category = p->manifest ? (uint8_t)p->manifest->category : 0;
     out->stability = p->manifest ? (uint8_t)(p->manifest->flags & 3) : 0;
     out->state = failed ? p->failure : RVX_RUNNING;

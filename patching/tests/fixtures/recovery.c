@@ -168,8 +168,10 @@ static struct file *report_file(void)
 }
 
 static const struct cfw_crash_owner blamed = {
-    0x1234abcd, 4096, 0x9999, "org.example.crashy", "Crashy Extension", "crashy.rvx"};
-static const struct cfw_crash_owner other = {0x5555aaaa, 10, 0x77, "other", "Other", "o.rvx"};
+    0x1234abcd, 4096, 0x9999, "org.example.crashy", "Crashy Extension", "crashy.rvx",
+    "https://github.com/example/crashy"};
+static const struct cfw_crash_owner other = {0x5555aaaa, 10, 0x77, "other", "Other", "o.rvx",
+                                             "https://github.com/example/other"};
 
 static void capture_owner(const struct cfw_crash_owner *owner)
 {
@@ -212,6 +214,8 @@ static void quarantine(void)
     assert(strstr(report_file()->data, "Extension ID: org.example.crashy\n"));
     assert(strstr(report_file()->data, "File: crashy.rvx\n"));
     assert(strstr(report_file()->data, "File size: 00001000\n"));
+    assert(strstr(report_file()->data, "Repository: https://github.com/example/crashy\n"));
+    assert(!strstr(report_file()->data, "Issue:"));
     /* A lost flush: the mark is written again and the record stays. */
     stored_bytes = 0;
     cfw_recovery_prepare();
@@ -318,6 +322,7 @@ int main(void)
     assert(!strncmp(report_file()->data, "RepriseOS crash report v1\n", 26));
     assert(strstr(report_file()->data, "DFAR: DEADBEEF\n"));
     assert(strstr(report_file()->data, "Backlight (1=on): 00000001\n"));
+    assert(strstr(report_file()->data, "Issue: https://github.com/RepriseOS/repriseos/issues\n"));
     assert(report_id != retained.report_id);
     uint32_t id = retained.report_id;
     fail_read = 1;

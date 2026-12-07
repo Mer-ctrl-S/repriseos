@@ -7,6 +7,7 @@
 | `id` | `[a-z][a-z0-9_-]{0,31}`, the file name before `.rvx` and the settings owner |
 | `name`, `description` | what Settings > Extensions shows; the description is one plain sentence |
 | `version`, `author`, `license` | shown on the extension's page; the licence is GPL-3.0 compatible |
+| `repository` | an `https://` URL of at most 167 characters where listeners report problems; the crash screen shows it when the extension crashes |
 | `api` | the oldest core API major.minor the extension runs on, see [Versions](modules.md#versions) |
 | `category` | where Settings > Extensions lists it: `effects`, `media`, `system`, `other`, or `library` for shared code |
 | `stability` | optional: `alpha`, `beta` or `stable`, the author's word |
@@ -25,7 +26,8 @@ description = "Shift the sound towards the left or right ear in decibel steps, o
 version = "0.1.0"
 author = "RepriseOS contributors"
 license = "GPL-3.0-only"
-api = "2.4"
+repository = "https://github.com/RepriseOS/extensions"
+api = "2.5"
 category = "effects"
 
 [[module]]

@@ -59,10 +59,10 @@ enum {
     RVX_MODULES = 15,
     RVX_FIRMWARE_ID = 0x660eb6ff,
     RVX_API_MAJOR = 2,
-    RVX_API = (RVX_API_MAJOR << 16) | 4,
-    /* 2.4 adds the indicators to the descriptor: an image an older SDK packed
-     * has a shorter one. */
-    RVX_API_LAYOUT = (RVX_API_MAJOR << 16) | 4
+    RVX_API = (RVX_API_MAJOR << 16) | 5,
+    /* 2.5 adds the repository to the manifest: an image an older SDK packed
+     * has a version 4 manifest. */
+    RVX_API_LAYOUT = (RVX_API_MAJOR << 16) | 5
 };
 
 enum {
@@ -78,8 +78,8 @@ enum {
 
 struct rvx_manifest {
     u32 magic, version, minimum_api, flags, modules, sites, strings;
-    uint16_t text[7], content, libraries, category;
-    u32 content_count;
+    uint16_t text[8], content, libraries, category;
+    uint16_t content_count;
     uint16_t library_count, optional_count; /* the optional ids come last */
 };
 

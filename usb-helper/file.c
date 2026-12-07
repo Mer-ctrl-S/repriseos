@@ -329,7 +329,7 @@ static void inventory_identity(struct extension_entry *entry, uint64_t bytes,
     if (little(h) != 0x30585652 || little(h + 4) != 1 || hash != little(h + 24) ||
         ml < 56 || ml > 1024 || !count || count > 4096 ||
         28 + ((ml + 3) & ~3u) + count * 20 > bytes || little(m) != 0x464d5652 ||
-        little(m + 4) != 4 || !modules || modules > 15 || modules > count || sites > 8)
+        little(m + 4) != 5 || !modules || modules > 15 || modules > count || sites > 8)
         return;
     unsigned strings = 56 + modules * 8 + sites * 12, idoff = m[28] | (m[29] << 8);
     if (little(m + 8) > little(h + 8) ||

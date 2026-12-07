@@ -1,6 +1,6 @@
 # RVX extension SDK
 
-Build RepriseOS extensions for iPod Classic OSOS 2.0.5 with RVX API 2.4. The
+Build RepriseOS extensions for iPod Classic OSOS 2.0.5 with RVX API 2.5. The
 [license](COPYING), [notices](NOTICE) and [SDK reference](docs/README.md) are
 included.
 

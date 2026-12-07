@@ -41,7 +41,7 @@ static unsigned scan_y;
 static void render_line(const struct panic_frame *frame);
 
 /* Five-bit rows, most significant pixel first. */
-static const char alphabet[] = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ-+:./";
+static const char alphabet[] = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ-+:./_";
 static const uint8_t glyphs[][7] = {
     {14, 17, 19, 21, 25, 17, 14}, {4, 12, 4, 4, 4, 4, 14},
     {14, 17, 1, 2, 4, 8, 31},     {30, 1, 1, 14, 1, 1, 30},
@@ -63,7 +63,7 @@ static const uint8_t glyphs[][7] = {
     {17, 17, 10, 4, 4, 4, 4},     {31, 1, 2, 4, 8, 16, 31},
     {0, 0, 0, 31, 0, 0, 0},       {0, 4, 4, 31, 4, 4, 0},
     {0, 4, 4, 0, 4, 4, 0},        {0, 0, 0, 0, 0, 6, 6},
-    {1, 2, 2, 4, 8, 8, 16}};
+    {1, 2, 2, 4, 8, 8, 16},       {0, 0, 0, 0, 0, 0, 31}};
 
 static void text(unsigned x, unsigned y, unsigned scale, const char *value)
 {
@@ -330,7 +330,26 @@ static void render_line(const struct panic_frame *frame)
         text(12, 116, 1, "REPORT WILL BE SAVED AFTER RESTART:");
         text(12, 130, 1, path);
         text(12, 158, 1, "OPEN AN ISSUE AND ATTACH THE REPORT:");
-        text(12, 172, 1, "GITHUB.COM/REPRISEOS/REPRISEOS/ISSUES");
+        unsigned length = 0;
+        while (length < sizeof CFW_CRASH_RECORD->owner.repository &&
+               CFW_CRASH_RECORD->owner.repository[length])
+            length++;
+        if (length > 88) {
+            text(12, 172, 1, "SEE THE REPORT FOR THE LINK.");
+        } else if (length) {
+            /* Two lines of 40 characters fit left of the sad iPod; the screen
+             * leaves out the https://. */
+            for (unsigned half = 0; half < 2; half++) {
+                char line[41];
+                unsigned i = 0;
+                for (; i < 40 && 8 + half * 40 + i < length; i++)
+                    line[i] = CFW_CRASH_RECORD->owner.repository[8 + half * 40 + i];
+                line[i] = 0;
+                text(12, 172 + half * 14, 1, line);
+            }
+        } else {
+            text(12, 172, 1, "GITHUB.COM/REPRISEOS/REPRISEOS/ISSUES");
+        }
         text(12, 210, 2, "CENTER TO RESTART");
         return;
     }

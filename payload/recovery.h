@@ -13,6 +13,7 @@
 struct cfw_crash_owner {
     uint32_t hash, size, content;
     char id[33], name[64], file[36];
+    char repository[168]; /* an https:// URL, as long as the packer allows */
 };
 
 /* written: the report was saved and read back once. */

@@ -21,19 +21,12 @@ Attach it when you open an issue. Holding Menu and Center, or a flat battery
 before the next start, loses the report. A crash early in startup shows the
 register screen and saves no report. Center restarts there too.
 
-A crash inside an extension names it on the screen and in the report. That
-extension is skipped at every start until its `.rvx` file changes: replace it
-with another build, or delete it, start once and copy it back. Holding Previous
-while RepriseOS starts loads no extension for that start.
-
-## After a crash
-
-RepriseOS shows "We ran into an error" and the path of a crash report. Press
-Center to restart. The report is saved to `/Reprise/Crashes/<report-id>.txt` at
-the next start and holds the saved registers and a short piece of the stack.
-Attach it when you open an issue. Holding Menu and Center, or a flat battery
-before the next start, loses the report. A crash early in startup shows the
-register screen and saves no report. Center restarts there too.
+A crash inside an extension names it on the screen and in the report, with the
+extension's repository as the place to open an issue. A crash in RepriseOS
+itself points to the RepriseOS issues. The extension is skipped at every start
+until its `.rvx` file changes: replace it with another build, or delete it,
+start once and copy it back. Holding Previous while RepriseOS starts loads no
+extension for that start.
 
 ## RepriseOS boot
 

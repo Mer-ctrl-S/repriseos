@@ -47,7 +47,7 @@ void cfw_recovery_release(uint32_t hash)
 static uint8_t images[4][512] __attribute__((aligned(16)));
 static struct rvx_manifest manifests[2];
 static struct rvx_module modules[2][2];
-static char strings[2][64];
+static char strings[2][96];
 static Pkg *packages[2];
 
 static Pkg *make(unsigned i, const char *id, const char *name, const char *path)
@@ -65,7 +65,9 @@ static Pkg *make(unsigned i, const char *id, const char *name, const char *path)
     manifests[i].text[1] = (uint16_t)(strlen(id) + 1);
     strcpy(strings[i], id);
     strcpy(strings[i] + strlen(id) + 1, name);
-    manifests[i].strings = strlen(id) + 1 + strlen(name) + 1;
+    manifests[i].text[6] = (uint16_t)(strlen(id) + 1 + strlen(name) + 1);
+    strcpy(strings[i] + manifests[i].text[6], "https://example.org/r");
+    manifests[i].strings = manifests[i].text[6] + sizeof "https://example.org/r";
     p->strings = strings[i];
     p->modules = modules[i];
     for (unsigned m = 0; m < 2; m++) {
@@ -133,9 +135,10 @@ int main(void)
     modules[0][1].image = images[1];
 
     /* A name past the string table reads as empty. */
-    manifests[1].text[1] = 64;
+    manifests[1].text[1] = 96;
     f.exception_lr = at(2, 0);
     assert(rvx_crash_owner(&f, &out) && !out.name[0]);
+    assert(!strcmp(out.repository, "https://example.org/r"));
 
     /* Quarantine: the unchanged file is skipped, a changed or missing one
      * releases the mark. */
