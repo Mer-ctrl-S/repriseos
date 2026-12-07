@@ -171,11 +171,25 @@ pub(super) fn open_bulk(
     ));
     let mut appeared = false;
     loop {
-        for device in context
+        let devices = context
             .devices()
-            .map_err(|e| usb_error("upload enumeration", e))?
-            .iter()
-        {
+            .map_err(|e| usb_error("upload enumeration", e))?;
+        if info.port_path == crate::usb::UNKNOWN_PORT {
+            let matching = devices
+                .iter()
+                .filter(|d| {
+                    d.device_descriptor().is_ok_and(|desc| {
+                        desc.vendor_id() == usb.vendor_id && desc.product_id() == usb.product_id
+                    })
+                })
+                .count();
+            if matching > 1 {
+                return Err(invalid(
+                    "The operating system does not report USB ports for this iPod, so only one iPod may be connected during installation. Disconnect the other iPods and try again.",
+                ));
+            }
+        }
+        for device in devices.iter() {
             // Unrelated or disappearing devices must not interrupt helper discovery.
             let Ok(desc) = device.device_descriptor() else {
                 continue;
@@ -184,9 +198,7 @@ pub(super) fn open_bulk(
                 continue;
             }
             let bus = device.bus_number();
-            let ports = device
-                .port_numbers()
-                .map_err(|e| usb_error("upload port", e))?;
+            let ports = crate::usb::port_path(&device)?;
             if !same_port(info, bus, &ports) {
                 if other_ports.insert((bus, ports.clone())) {
                     log(format!("Helper {:04x}:{:04x} found on different USB bus/port: bus {bus}, port {ports:?}; expected bus {}, port {:?}", usb.vendor_id, usb.product_id, info.selector.bus, info.port_path));
