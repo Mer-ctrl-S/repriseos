@@ -122,12 +122,14 @@ pub struct Info {
     pub disk_mode: bool,
 }
 
+/// INFO stalls or answers garbage while the extension or Debugging is off.
+pub(crate) const NO_REPLY: &str =
+    "No USB Debug reply. Enable USB Debug and turn on Debugging in Settings > USB Debug.";
+
 impl Info {
     pub(crate) fn parse(b: &[u8]) -> Result<Self> {
         if b.len() < INFO_SIZE || u32_at(b, 0) != INFO_MAGIC {
-            return Err(invalid(
-                "No USB Debug reply; is the extension enabled on the iPod?",
-            ));
+            return Err(invalid(NO_REPLY));
         }
         let version = u16_at(b, 4);
         if version != PROTOCOL_VERSION {

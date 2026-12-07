@@ -65,6 +65,12 @@ impl Transport for Fake {
         }
         assert_eq!(ty, VENDOR_IN);
         let reply = match req {
+            INFO if device.info.is_empty() => {
+                return Err(crate::Error::Usb {
+                    operation: "debug request",
+                    source: rusb::Error::Pipe,
+                })
+            }
             INFO => device.info.clone(),
             READ => {
                 let address = u32::from(val) | u32::from(idx) << 16;
@@ -184,10 +190,11 @@ fn info_reply_is_parsed_and_checked() {
     let mut bad_version = encode::info(512);
     put16(&mut bad_version, 4, PROTOCOL_VERSION + 1);
     for (reply, message) in [
-        (bad_magic, "is the extension enabled"),
+        (Vec::new(), "turn on Debugging"),
+        (bad_magic, "turn on Debugging"),
         (
             encode::info(512)[..INFO_SIZE - 1].to_vec(),
-            "is the extension enabled",
+            "turn on Debugging",
         ),
         (bad_version, "protocol 3"),
         (encode::info(32), "Implausible transfer limit"),

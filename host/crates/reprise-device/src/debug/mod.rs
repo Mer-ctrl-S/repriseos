@@ -513,7 +513,7 @@ impl Debugger {
                 ..
             }) => {
                 return Err(invalid(
-                    "The USB Debug extension on the iPod has no Disk Mode; install a newer version",
+                    "No Disk Mode reply. Turn on Debugging in Settings > USB Debug, or install a newer USB Debug.",
                 ))
             }
             result => result?,
@@ -704,6 +704,12 @@ impl Debugger {
 
 fn read_info(transport: &mut dyn Transport) -> Result<Info> {
     let mut b = [0; INFO_SIZE];
-    let n = transport.read(VENDOR_IN, INFO, 0, 0, &mut b)?;
+    let n = match transport.read(VENDOR_IN, INFO, 0, 0, &mut b) {
+        Err(crate::Error::Usb {
+            source: rusb::Error::Pipe,
+            ..
+        }) => return Err(invalid(NO_REPLY)),
+        result => result?,
+    };
     Info::parse(&b[..n])
 }

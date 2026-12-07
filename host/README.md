@@ -44,9 +44,10 @@ desktop installer holds the keys.
 
 `reprise debug` talks to an iPod running the USB Debug extension, over vendor
 control requests in normal mode. `reprise debug --help` lists the commands.
-While the extension runs, connecting USB does not enter disk mode. Disk Mode in
-Settings > USB Debug, or `reprise debug disk-mode on`, lets a computer mount the
-iPod. The wire protocol is in the extension's
+Turn on Debugging in Settings > USB Debug first. The iPod does not answer while
+it is off. While Debugging is on, connecting USB does not enter disk mode. Disk
+Mode in Settings > USB Debug, or `reprise debug disk-mode on`, lets a computer
+mount the iPod. The wire protocol is in the extension's
 [PROTOCOL.md](https://github.com/RepriseOS/extensions/blob/main/extensions/usb-debug/PROTOCOL.md).
 
 | Command | Limits |

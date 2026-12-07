@@ -110,8 +110,9 @@ recoverable DFU states are cleared before checks. Reset only if recovery fails.
 Device tooling: iPod Classic 6G, 6.5G and 7G, with a verified BootROM.
 Installation requires a bundle matching the checked device.
 
-debug talks to an iPod running RepriseOS with the USB Debug extension enabled
-(normal mode, 05ac:1261). It uses vendor control requests only and claims no interface.
+debug talks to an iPod running RepriseOS with the USB Debug extension enabled and
+Debugging on in Settings > USB Debug (normal mode, 05ac:1261). It uses vendor
+control requests only and claims no interface.
 peek prints a hexdump; poke writes one aligned 32-bit word and reads it back.
 scroll STEPS is positive for clockwise (down a list).
 heap --watch prints a line every SECONDS until interrupted (JSON lines with --json).
@@ -137,7 +138,7 @@ events logs disk controller power, audio underruns and the settings writes,
 module loads and asset loads of extensions for --seconds (default 10).
 hold forces the hold switch on or off for buttons and the lock icon; release returns it.
 disk-mode sets Disk Mode in Settings > USB Debug. While it is on, a connected computer
-mounts the iPod.
+mounts the iPod. The iPod answers only while Debugging is on in the same menu.
 extensions lists the running extensions with their heap.
 
 --device uses decimal BUS:ADDRESS from `reprise devices`, not USB VID:PID.
