@@ -544,9 +544,10 @@ struct rv_screen {
      * controller, arg, item and list, and row -1. */
     void (*opened)(const struct rv_context *ctx);
     void (*closed)(const struct rv_context *ctx);
-    /* Slider and canvas screens: once per push, when the open transition
-     * ended. With RV_TRANSITION_REVEAL the title bar starts to drop in then,
-     * in 90 ms. May be NULL. */
+    /* Slider and canvas screens: once the open transition has ended and
+     * opened has returned, while the screen is still active. Called at most once
+     * per push. With RV_TRANSITION_REVEAL the title bar starts its 90 ms drop
+     * then. May be NULL. */
     void (*settled)(const struct rv_context *ctx);
     /* List and dynamic-list screens: the rows a long press of Select offers,
      * at most 16, before the system's Cancel row. */

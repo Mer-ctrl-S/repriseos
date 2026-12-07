@@ -1,5 +1,6 @@
 /* SPDX-License-Identifier: GPL-3.0-only */
 #include "native_ui.h"
+#include "push.h"
 #include "cfw.h"
 #include "osos.h"
 #include "patch.h"
@@ -106,28 +107,41 @@ static int slide_in(struct frame *f, u32 screen, u32 *layout,
     return Transition_Standard;
 }
 
-/* The controller of the slider or canvas pushed last, until its push ends, and
- * the full layout it switches to then when it opened without the status bar. */
-static void *pushing;
-static u32 pushing_full;
-
-/* The push of a slider or canvas ends. One that revealed itself switches from
- * its layout without the status bar to its full one, as Cover Flow does; the
- * switch's own transition ends on the full layout and changes nothing. Its
- * settled callback runs then, as the bar comes in. */
-static void push_ended(struct frame *f, void *controller, void *e)
+/* The controller on top of the navigation stack. */
+static void *top_controller(void)
 {
-    void *notification = RV_FIELD(e, Event_notification, void *);
-    if (controller != pushing || RV_FIELD(e, Event_kind, u32) != Event_Notification ||
-        !notification ||
-        RV_FIELD(notification, Notification_code, u32) != Notification_LayoutChanged)
+    void *nav = ((void *(*)(void))ADDR_Navigator_Get)();
+    return nav ? RV_FIELD(nav, Navigator_top_controller, void *) : NULL;
+}
+
+/* LayoutChanged can arrive inside the native push or opened itself. Both
+ * must return before we change layouts or deliver settled. Consume each
+ * milestone once; switching the layout can synchronously notify us again. */
+static void advance_push(struct frame *f, void *controller,
+                         enum push_milestone milestone)
+{
+    if (!push_ready(&f->push_wait, milestone) || f->leaving ||
+        top_controller() != controller)
         return;
-    pushing = NULL;
-    if (pushing_full)
+    if (f->reveal_layout)
         RV_METHOD(controller, ScreenController_switch_layout_method,
-                  void (*)(void *, u32, u32, u32))(controller, pushing_full, 0, 0);
+                  void (*)(void *, u32, u32, u32))(controller, f->reveal_layout, 0, 0);
+    if (lookup(controller) != f || f->leaving || top_controller() != controller)
+        return;
     if (f->screen->settled)
         f->screen->settled(&f->ctx);
+}
+
+static void push_ended(struct frame *f, void *controller, void *e)
+{
+    if (!(f->push_wait & PUSH_LAYOUT_CHANGED) ||
+        RV_FIELD(e, Event_kind, u32) != Event_Notification)
+        return;
+    void *notification = RV_FIELD(e, Event_notification, void *);
+    if (notification &&
+        RV_FIELD(notification, Notification_code, u32) == Notification_LayoutChanged) {
+        advance_push(f, controller, PUSH_LAYOUT_CHANGED);
+    }
 }
 
 /* The layout a list screen opens in from `controller`'s screen: what it
@@ -143,13 +157,6 @@ static int split_from(const struct screen *s, void *controller)
         return core_lists_kind(parent->screen->kind) && parent->split;
     return RV_FIELD(controller, 0, const void *) ==
            (const void *)ADDR_SettingsMenuListScreenController_vtable;
-}
-
-/* The controller on top of the navigation stack. */
-static void *top_controller(void)
-{
-    void *nav = ((void *(*)(void))ADDR_Navigator_Get)();
-    return nav ? RV_FIELD(nav, Navigator_top_controller, void *) : NULL;
 }
 
 static void select_row(struct frame *f, u32 row)
@@ -239,8 +246,8 @@ static int present(struct frame *f, void *parent)
             c = osos_create_screen_controller(osos_controller_registry(), screen,
                                               opens_on, transition);
             if (c && f->screen->kind == RV_SCREEN_KIND_SLIDER) {
-                pushing = c;
-                pushing_full = opens_on != layout ? layout : 0;
+                f->push_wait = PUSH_OPENED | PUSH_LAYOUT_CHANGED;
+                f->reveal_layout = opens_on != layout ? layout : 0;
             }
             if (c) {
                 f->native_methods = *(const uintptr_t **)c;
@@ -278,8 +285,8 @@ static int present(struct frame *f, void *parent)
             c = osos_create_screen_controller(osos_controller_registry(), screen,
                                               opens_on, transition);
             if (c) {
-                pushing = c;
-                pushing_full = opens_on != layout ? layout : 0;
+                f->push_wait = PUSH_OPENED | PUSH_LAYOUT_CHANGED;
+                f->reveal_layout = opens_on != layout ? layout : 0;
             }
         }
     }
@@ -294,13 +301,18 @@ static int present(struct frame *f, void *parent)
     if (f->screen->kind == RV_SCREEN_KIND_DYNAMIC_LIST && f->screen->dynamic.initial)
         f->selected = f->screen->dynamic.initial(&f->ctx);
     osos_controller_push(parent, c);
+    if (lookup(c) != f || f->leaving)
+        return OK;
     if ((f->screen->kind == RV_SCREEN_KIND_CHOICE ||
          (f->screen->kind == RV_SCREEN_KIND_DYNAMIC_LIST &&
           f->screen->dynamic.initial)) &&
         f->selected < rvx_row_count(f))
         osos_ui_list_select(f->selected);
+    int track_push = f->push_wait & PUSH_OPENED;
     if (f->screen->opened)
         f->screen->opened(&f->ctx);
+    if (track_push && lookup(c) == f)
+        advance_push(f, c, PUSH_OPENED);
     return OK;
 }
 
@@ -763,8 +775,8 @@ static PATCH_ARM u32 destroy(void *controller, u32 mode)
     Destroy orig = ((const Destroy *)OSOS_CONTROLLER_SCREEN_VTABLE)[1];
     if (f && f->stock_methods)
         orig = (Destroy)f->native_methods[1];
-    if (controller == pushing)
-        pushing = NULL;
+    if (f)
+        f->push_wait = 0;
     /* A popped canvas draws once more: its `closed` waits for that draw or
      * the second grace tick. */
     int popped = f && f->screen->kind == RV_SCREEN_KIND_CANVAS;
@@ -855,6 +867,8 @@ static PATCH_ARM u32 deactivate(void *controller, u32 leaving)
         f && f->native_methods
             ? (Deactivate)f->native_methods[ScreenController_deactivate_method / 4]
             : canvas[ScreenController_deactivate_method / 4];
+    if (f && leaving)
+        f->push_wait = 0;
     u32 result = stock(controller, leaving);
     if (f && leaving)
         f->leaving = 1;
