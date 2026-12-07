@@ -17,15 +17,17 @@ cargo run -- devices
 cargo run -- check
 cargo run -- nor-dump --output nor.bin
 cargo run -- mac-dfu-guard
+cargo run -- debug info
 cargo run -- firmware inspect --ipsw /path/to/firmware.ipsw
 cargo run -- firmware extract --ipsw /path/to/firmware.ipsw --output osos.img1
 cargo run -- decrypt --input osos.img1 --output osos-body.bin
 cargo test --workspace -j 8
 ```
 
-Device commands use BootROM DFU. Select an iPod with `--device BUS:ADDRESS`;
-use `--json` for machine-readable results. Decryption outputs the IMG1 body
-with AES padding. Raw ciphertext accepts `--skip-bytes`, `--offset`, and `--size`.
+Device commands other than `debug` use BootROM DFU. Select an iPod with
+`--device BUS:ADDRESS`; use `--json` for machine-readable results.
+Decryption outputs the IMG1 body with AES padding. Raw ciphertext accepts
+`--skip-bytes`, `--offset`, and `--size`.
 
 On macOS, `AMPDevicesAgent` sends Apple's recovery image to an iPod in BootROM
 DFU, which leaves it in recovery mode. The agent and Finder's
@@ -39,6 +41,28 @@ unprotected between commands and while it enters DFU, so run
 `reprise mac-dfu-guard` in a second terminal first and stop it with Ctrl-C when
 done. Only one holder exists at a time; DFU commands refuse to run while the
 desktop installer holds the keys.
+
+`reprise debug` talks to an iPod running the USB Debug extension, over vendor
+control requests in normal mode. `reprise debug --help` lists the commands.
+While the extension runs, connecting USB does not enter disk mode. Disk Mode in
+Settings > USB Debug, or `reprise debug disk-mode on`, lets a computer mount the
+iPod. The wire protocol is in the extension's
+[PROTOCOL.md](https://github.com/RepriseOS/extensions/blob/main/extensions/usb-debug/PROTOCOL.md).
+
+| Command | Limits |
+|---|---|
+| `scroll` | injects wheel movements, not exact row counts; it synchronises against Apple's wheel state and refuses firmware other than the pinned image |
+| screen parsing, `goto` | describe and navigate the current UI; a screen check and a later input are not atomic. Scrolling Now Playing changes volume |
+| `time-site` | stops timing after success or failure; if the stop is not acknowledged the command fails and warns that timing may still be active |
+
+The wheel addresses and display offsets in
+`crates/reprise-device/src/debug/symbols.rs` come from the firmware header.
+Regenerate them from the repository root after the header changes, and never
+edit them by hand:
+
+```sh
+python3 tools/debug_symbols.py rvx-sdk/osos-2.0.5.h
+```
 
 Build the upload helper with [`usb-helper/build.py`](../usb-helper/build.py).
 `upload` accepts `--helper DIR` or `--bundle DIR --key FILE`; `bundle` provides

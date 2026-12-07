@@ -5,6 +5,7 @@ use reprise_device::{
     SysCfg,
 };
 mod bundle;
+mod debug;
 mod decrypt;
 mod firmware;
 mod progress;
@@ -56,6 +57,31 @@ Usage:
     [--skip-bytes BYTES] [--offset BYTES] [--size BYTES] [--chunk BYTES] [--iv HEX]
     [--reference FILE] [--device BUS:ADDRESS] [--json]
 
+  reprise debug COMMAND [--device BUS:ADDRESS] [--json]
+    info
+    peek ADDRESS|SYMBOL LENGTH [--out NEW_FILE] [--symbols LD_FILE]
+    poke ADDRESS|SYMBOL VALUE [--symbols LD_FILE]
+    screenshot NEW_PNG
+    press menu|select|play|previous|next
+    scroll STEPS
+    heap [--watch SECONDS]
+    perf [--seconds N] [--rate HZ] [--symbols LD_FILE]
+    screen
+    select | menu
+    wait [--until change|stable] [--timeout SECONDS]
+    goto PATH
+    clock | boot
+    heap-watch [--period MS] [--seconds N]
+    stack [refill]
+    fault undefined|abort|data
+    reset
+    flush [--reset-after MICROSECONDS]
+    time-site SITE... [--seconds N]
+    events [--seconds N] [--entries N]
+    hold on|off|release
+    disk-mode on|off
+    extensions
+
 upload sends every --input FILE --destination /PATH pair through one helper session, in order,
 streaming each through a 64 KiB buffer and verifying its disk readback, then returns to DFU.
 Several files need a helper with batch upload.
@@ -83,6 +109,36 @@ NOR SysCfg reads. Connect in BootROM DFU (blank screen);
 recoverable DFU states are cleared before checks. Reset only if recovery fails.
 Device tooling: iPod Classic 6G, 6.5G and 7G, with a verified BootROM.
 Installation requires a bundle matching the checked device.
+
+debug talks to an iPod running RepriseOS with the USB Debug extension enabled
+(normal mode, 05ac:1261). It uses vendor control requests only and claims no interface.
+peek prints a hexdump; poke writes one aligned 32-bit word and reads it back.
+scroll STEPS is positive for clockwise (down a list).
+heap --watch prints a line every SECONDS until interrupted (JSON lines with --json).
+screen describes the strings drawn in the next redraw: title, rows, values, selection.
+select and menu press until the screen changes, up to three times.
+wait exits 2 if --until change saw no change within --timeout (default 5 s).
+goto returns to the main menu, then selects each row label of PATH, e.g. Settings/About.
+perf samples the PC at --rate (default 100 Hz) for --seconds (default 5) and
+attributes each sample to the nearest preceding symbol in --symbols.
+--symbols takes the generated NAME = 0xADDRESS; linker script, e.g. rvx-sdk/osos-2.0.5.ld.
+clock prints the device's microsecond counter; boot prints it at points of the boot.
+heap-watch samples Apple's free heap every --period (default 50 ms) for --seconds
+(default 10) and prints the lowest, highest and latest figures.
+stack prints how deep the UI stack went; refill restarts the mark afterwards.
+fault raises a fault on the UI task to test the panic screen and crash recovery.
+reset warm-resets the iPod, waits for it to answer again and prints boot.
+flush stores a new sequence number and flushes the settings. --reset-after resets
+that long after the flush began (0: when it returns), waits for the iPod, and
+reports which value survived, the new or the previous one; it exits 2 when neither did.
+time-site times up to 8 hook sites, named as in rv_sites.h or by id, for
+--seconds (default 10) while you use the iPod; it exits 2 when a site could not be timed.
+events logs disk controller power, audio underruns and the settings writes,
+module loads and asset loads of extensions for --seconds (default 10).
+hold forces the hold switch on or off for buttons and the lock icon; release returns it.
+disk-mode sets Disk Mode in Settings > USB Debug. While it is on, a connected computer
+mounts the iPod.
+extensions lists the running extensions with their heap.
 
 --device uses decimal BUS:ADDRESS from `reprise devices`, not USB VID:PID.
 Omit it when only one DFU device is connected.
@@ -120,6 +176,7 @@ enum Command {
     },
     Decrypt(decrypt::Args),
     Upload(upload::Args),
+    Debug(debug::Args),
     NorDump {
         output: String,
         selector: Option<DeviceSelector>,
@@ -181,6 +238,7 @@ fn parse(args: &[String]) -> Result<(Command, bool), String> {
                 | "upload"
                 | "bundle"
                 | "firmware"
+                | "debug"
                 | "mac-dfu-guard"
         )
         && matches!(args[1].as_str(), "--help" | "-h")
@@ -221,6 +279,7 @@ fn parse(args: &[String]) -> Result<(Command, bool), String> {
         Some("firmware") => Command::Firmware(firmware::parse(&args[1..])?),
         Some("bundle") => Command::Bundle(bundle::parse(&args[1..])?),
         Some("upload") => Command::Upload(upload::parse(&args[1..])?),
+        Some("debug") => Command::Debug(debug::parse(&args[1..])?),
         Some("decrypt") => Command::Decrypt(decrypt::parse(&args[1..])?),
         Some("check-files") => {
             let mut options = parse_options(&args[1..], &["--bootrom", "--syscfg"])?;
@@ -471,6 +530,7 @@ fn run(command: Command, json: bool) -> CliResult<u8> {
         Command::Firmware(args) => return firmware::run(args, json),
         Command::Bundle(args) => return bundle::run(args, json),
         Command::Upload(args) => return upload::run(args, json),
+        Command::Debug(args) => return debug::run(args, json),
         Command::Decrypt(args) => return decrypt::run(args, json),
         Command::MacDfuGuard => {
             if !cfg!(target_os = "macos") {
