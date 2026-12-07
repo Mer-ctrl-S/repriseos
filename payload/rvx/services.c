@@ -276,15 +276,12 @@ uint32_t rv_format_size(char *out, uint32_t cap, uint32_t n)
     return format(out, cap, n / unit + tenth / 10, suffix);
 }
 
-/* Kept in guest memory for emulator inspection, including early boot. */
-static volatile char rvx_last_log[160];
+/* The last text logged, for emulator inspection, including early boot. */
+const char *volatile rvx_last_log;
 
 void rv_log(const char *s)
 {
-    unsigned n = 0;
-    while (s && *s && n + 1 < sizeof rvx_last_log)
-        rvx_last_log[n++] = *s++;
-    rvx_last_log[n] = 0;
+    rvx_last_log = s;
 }
 
 #define VIEW_TREE_DEPTH 16 /* deeper than any stock screen; bounds a broken tree */
@@ -665,13 +662,29 @@ int rv_media_library_reload_offer(rv_extension_handle self, const char *title,
     return rvx_library_reload_offer(PKG, title, detail, later, arg);
 }
 
-/* RepriseOS has no debugger record, turns extensions on and off only at boot
- * and has no tracepoints. */
+/* The record's `file` is the package id, which a package's file name
+ * matches for every first-party extension. Rejected packages are on their
+ * own list and absent here. */
+static struct rv_debug_info debug = {
+    CFW_BUILD_ID,
+    &rvx_packages,
+    offsetof(struct rvx_package, next),
+    offsetof(struct rvx_package, owner),
+    offsetof(struct rvx_package, id),
+    offsetof(struct rvx_package, live),
+    offsetof(struct rvx_package, peak),
+    offsetof(struct rvx_package, failure),
+    0,
+};
+
+/* MainHeap is set while Apple boots, after this record is linked. */
 const struct rv_debug_info *rv_debug_info(void)
 {
-    return NULL;
+    debug.heap = *(void **)ADDR_MainHeap;
+    return &debug;
 }
 
+/* RepriseOS turns extensions on and off only at boot. */
 int rv_debug_set_enabled(const char *file, int enabled)
 {
     (void)file;
@@ -681,11 +694,12 @@ int rv_debug_set_enabled(const char *file, int enabled)
 
 int rv_debug_site_argc(uint32_t site)
 {
-    (void)site;
-    return -1;
+    return rvx_site_argc(site);
 }
+
+void (*volatile rvx_trace_probe)(u32 kind, u32 argument);
 
 rv_trace_probe volatile *rv_debug_trace_slot(void)
 {
-    return NULL;
+    return &rvx_trace_probe;
 }

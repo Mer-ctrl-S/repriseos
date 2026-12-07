@@ -29,7 +29,7 @@ A nonzero `copy` hands the handler arguments from other registers, such as calle
 | `CALL` over a `BL` or `BLX` | a call | `rv_hook_next` calls Apple's original target |
 | `BRANCH` | a `B` to a tail-call thunk | as `CALL` |
 | `VTABLE` | a pointer in a vtable or table | `rv_hook_next` calls Apple's original function |
-| `ENTRY` | the first word of a function | `rv_hook_next` runs Apple's function |
+| `ENTRY` | the first word of a function, or the first two when the function is out of branch range | `rv_hook_next` runs Apple's function |
 | `CALL` over another instruction | an instruction on an exclusive site | `rv_hook_next` returns 0; the handler does the replaced instruction's work |
 | `INSERT` | an ordinary instruction | `rv_hook_next` returns 0; the core restores every register and the flags and discards the handler's result |
 | `WORD` | an instruction, constant or table entry | replace hooks only; `RV_HOOK_WORD` or `RV_HOOK_POINTER` gives the word |

@@ -10,7 +10,7 @@
 
 /* What the core reports to a debugger's trace probe, with the argument. */
 enum rv_trace_kind {
-    RV_TRACE_FLUSH_BEGIN = 1, /* the settings store's bytes; the write starts */
+    RV_TRACE_FLUSH_BEGIN = 1, /* the bytes of the settings write that starts */
     RV_TRACE_FLUSH_END,       /* 1 when written, 0 when the store stays dirty */
     RV_TRACE_LOAD_BEGIN,      /* an extension's owner; one of its modules loads */
     RV_TRACE_LOAD_END,        /* the owner; its record's failure says how it went */

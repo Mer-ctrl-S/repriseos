@@ -2,6 +2,7 @@
 #include "internal.h"
 #include "osos.h"
 #include "../../rvx-sdk/rv_api.h"
+#include "../../rvx-sdk/rv_debug.h"
 
 struct rvx_value {
     struct rvx_value *next;
@@ -163,11 +164,13 @@ void cfw_rvx_flush(void)
             char name[15];
             filename(v->key, name);
             File *f;
+            rvx_trace(RV_TRACE_FLUSH_BEGIN, 2 + v->bytes);
             if (rvx_file_open(p, name, 2, &f) == OK) {
                 if (rvx_file_write(p, f, &v->type, 2 + v->bytes) == OK)
                     v->dirty = 0;
                 rvx_file_close(p, f);
             }
+            rvx_trace(RV_TRACE_FLUSH_END, !v->dirty);
         }
 }
 

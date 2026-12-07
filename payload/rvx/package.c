@@ -550,6 +550,7 @@ static void release(Pkg *p, struct rvx_module *m)
 {
     if (!m->image)
         return;
+    rvx_trace(RV_TRACE_UNLOAD, p->owner);
     m->loading = 1;
     if (m->desc && m->desc->unload) {
         u32 outer = rvx_enter(p);
@@ -580,6 +581,7 @@ int rvx_load_module(Pkg *p, u32 i)
     if (m->image)
         return OK;
     m->loading = 1;
+    rvx_trace(RV_TRACE_LOAD_BEGIN, p->owner);
     File *file;
     int ok = 0;
     if (rvx_open_entry(p, p->catalog + i, &file) == OK) {
@@ -591,6 +593,7 @@ int rvx_load_module(Pkg *p, u32 i)
     if (!ok)
         release(p, m);
     m->loading = 0;
+    rvx_trace(RV_TRACE_LOAD_END, p->owner);
     return ok ? OK : NOT_FOUND;
 }
 

@@ -25,13 +25,13 @@ An extension is a set of modules built for a firmware target and packed into one
 | `rv_api.h` | The core's exports a module calls, the descriptor its entry returns, hook, setting, screen, row and entry structs, `RV_API_MAJOR` and `RV_API_MINOR` |
 | `core.toml` | The core as the library every build imports from: each export with the API it appeared in |
 | `reprise.toml`, `reprise.h` | The library `reprise`, RepriseOS services the core answers itself; see [The `reprise` library](modules.md#the-reprise-library) |
-| `rv_debug.h`, `rv_theme.h` | The debugger exports and structures (`rv_debug_info()` returns `NULL` on RepriseOS) and the asset provider a theme sets with `rv_asset_set_provider` |
+| `rv_debug.h`, `rv_theme.h` | The debugger exports and structures (on RepriseOS, `rv_debug_set_enabled` returns `RV_UNSUPPORTED` and a record's `file` is the extension id) and the asset provider a theme sets with `rv_asset_set_provider` |
 | `rv_ui.h` | One-line declarations over those structs: `RV_ROW_PUSH`, `RV_SCREEN_LIST`, `RV_MENU_ENTRY`, `RV_SETTING_CHOICE` and the rest |
 | `rv_libc.h`, `rv_libc.c` | The C library every module links; a module carries only what it calls; see [Value formatting](#value-formatting) |
 | `rv_canvas.h`, `rv_canvas.c` | The [canvas kit](canvas.md), linked like `rv_libc` |
 | `rv_audio.h` | Shared [audio effect](audio.md) helpers: format check, `rv_fracmul`, `rv_saturate16`, handoff, fade and `struct rv_effect`; the limiter is in the `dsp` library |
 | `rv_media.h` | [Media items](media.md): the item, the player and a song model's rows |
-| `rv_sites.h` | Named hook IDs. RepriseOS supports all listed IDs except `RV_SITE_IRQ_Dispatch_entry` |
+| `rv_sites.h` | Named hook IDs |
 | `rv_menus.h` | The stock rows of the Main, Music, Extras and Settings menus that an entry anchors on |
 | `rv_firmware.h`, `rv_firmware.mk` | `RV_FIRMWARE_ID` of the Apple firmware the symbols describe; the loader refuses a module built for another |
 | `osos-2.0.5.h`, `osos-2.0.5.ld` | Apple functions, data, constants and struct offsets by name; modules call Apple directly |

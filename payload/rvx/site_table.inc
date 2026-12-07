@@ -123,6 +123,7 @@
     {0x0321740a, 0x08996ba0, 0x081d8258, VTABLE, 0, 1, 0x0}, /* DiskClient_Yield_slot */
     {0x5b4b8520, 0x0810b65c, 0xeb05f82c, CALL, 1, 0, 0x0}, /* DiskModeExit_PopToMainScreen_call */
     {0xc8e9acee, 0x08129bc4, 0xeb057ed7, CALL, 1, 3, 0x0}, /* NavigatorAction_PopToScreen_call */
+    {0x3b916f07, 0x22008150, 0xe92d4010, ENTRY, 1, 1, 0x0}, /* IRQ_Dispatch_entry */
     {0x52587f80, 0x082883f8, 0xe92d40f0, ENTRY, 1, 3, 0x0}, /* TextView_DrawString_entry */
     {0xa08204f0, 0x081a8f0c, 0xeb02c305, CALL, 1, 3, 0x400}, /* MarqueeTextView_DrawColor_call */
     {0x9aa6f322, 0x082872a8, 0xebff4a1e, CALL, 1, 3, 0x600}, /* TextView_DrawColor_call */

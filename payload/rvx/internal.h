@@ -168,6 +168,9 @@ u32 rvx_next(const void *, u32, u32, u32, u32, u32, u32);
  * Apple's callee, as Apple's call there does. Only for a site over a BL with
  * at most three register arguments; 0 for any other. The pushed word is 0. */
 u32 rvx_site_call(u32 id, u32 a, u32 b, u32 c);
+/* What a filter on named site `id` receives (rv_debug_site_argc); -1 for an
+ * unknown id and for word, inserted and no-return sites. */
+int rvx_site_argc(u32 id);
 u32 cfw_rvx_lock(void);
 void cfw_rvx_unlock(u32);
 void cfw_rvx_sync(const void *, const void *);
@@ -271,5 +274,18 @@ int rvx_library_reload_offer(Pkg *, const char *, const char *, void (*)(void *)
 void rvx_forget_reload(Pkg *, const void *, u32);
 void rvx_reload_register(void);
 int rvx_decode(const uint8_t *, u32, uint8_t *, u32);
+
+/* Tracepoints: the runtime reports its own work (rv_trace_kind) to the probe a
+ * debugger stored through rv_debug_trace_slot; nothing when none is. A
+ * tracepoint reads the slot once. */
+extern void (*volatile rvx_trace_probe)(u32 kind, u32 argument);
+
+static inline void rvx_trace(u32 kind, u32 argument)
+{
+    void (*probe)(u32, u32) = rvx_trace_probe;
+    if (probe)
+        probe(kind, argument);
+}
+
 void rvx_setting_updated(Pkg *, uint16_t);
 void rvx_menus_settings_reset(void);

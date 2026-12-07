@@ -5,9 +5,10 @@
 #include "osos.h"
 
 /* CALL: a BL to a function; VTABLE: a method slot; ENTRY: a function's first
- * word; WORD: a table entry or constant; INSERT: the dispatcher's own branch;
- * BRANCH: a B over a one-word tail-call thunk, handled like a CALL because lr
- * already belongs to the thunk's caller. */
+ * word, or its first two beyond branch range (IRAM); WORD: a table entry or
+ * constant; INSERT: the dispatcher's own branch; BRANCH: a B over a one-word
+ * tail-call thunk, handled like a CALL because lr already belongs to the
+ * thunk's caller. */
 enum { CALL, VTABLE, ENTRY, ENTRY_NORETURN, WORD, INSERT, BRANCH };
 
 struct site {
@@ -31,10 +32,12 @@ struct binding {
     uint8_t mode, retired;
 };
 
+/* A far entry's two patched words are `ldr pc, [pc, #-4]` and the vector;
+ * replay[1] keeps its second stock word. */
 struct chain {
-    u32 address, kind : 3, argc : 8, copy : 20;
+    u32 address, kind : 3, argc : 8, copy : 20, far : 1;
     struct binding *head;
-    u32 original, previous, replay[3], patched;
+    u32 original, previous, replay[4], patched;
 };
 
 enum { BINDING_PAGE = 8 };
@@ -101,6 +104,35 @@ static int owned(Pkg *p, u32 fn)
     return 0;
 }
 
+/* An entry beyond branch range: the replay runs both stock words, which must
+ * not read pc, then continues at the third. */
+static int prepare_far(struct chain *c, const struct site *s, u32 word, u32 vector)
+{
+    u32 second = *(volatile u32 *)(s->address + 4);
+    if (word != s->word || reserved(s->address + 4) || ((second >> 16) & 15) == 15 ||
+        (second & 15) == 15)
+        return 0;
+    c->far = 1;
+    c->replay[0] = word;
+    c->replay[1] = second;
+    c->replay[2] = 0xe51ff004;
+    c->replay[3] = s->address + 8;
+    cfw_rvx_sync(c->replay, c->replay + 4);
+    c->original = (u32)c->replay;
+    c->patched = vector;
+    return 1;
+}
+
+/* A far entry lies outside DRAM, in uncached writable IRAM. The vector word
+ * goes first, so the first word never jumps through a stale one. Lock held. */
+static void write_far(u32 address, u32 first, u32 second)
+{
+    volatile u32 *w = (volatile u32 *)address;
+    w[1] = second;
+    w[0] = first;
+    cfw_rvx_sync((const void *)address, (const void *)(address + 8));
+}
+
 static int prepare(struct chain *c, const struct site *s, unsigned slot, u32 fn)
 {
     u32 word = *(volatile u32 *)s->address;
@@ -115,6 +147,7 @@ static int prepare(struct chain *c, const struct site *s, unsigned slot, u32 fn)
     c->copy = s->copy;
     c->previous = word;
     c->original = 0;
+    c->far = 0;
     switch (s->kind) {
     case INSERT:
         rvx_insert_slot = slot;
@@ -150,6 +183,8 @@ static int prepare(struct chain *c, const struct site *s, unsigned slot, u32 fn)
         break;
     case ENTRY:
     case ENTRY_NORETURN:
+        if (vector - s->address - 8 + 0x2000000 >= 0x4000000)
+            return prepare_far(c, s, word, vector);
         if (ours && word == 0xe51ff004)
             c->original = *(volatile u32 *)(s->address + 4);
         else if (word == s->word) {
@@ -273,7 +308,9 @@ retry:;
     }
     *b = (struct binding){*insert, p, h, h->value, h->priority, h->mode, 0};
     *insert = b;
-    if (first)
+    if (first && c->far)
+        write_far(s.address, 0xe51ff004, c->patched);
+    else if (first)
         cfw_rvx_write(s.address, c->patched);
     result = OK;
 done:
@@ -311,7 +348,12 @@ static void remove_binding(struct chain *c, struct binding **it)
     *it = b->next;
     b->retired = 1;
     b->hook = NULL;
-    if (!c->head && *(volatile u32 *)c->address == c->patched)
+    if (c->head)
+        return;
+    volatile u32 *w = (volatile u32 *)c->address;
+    if (c->far && w[0] == 0xe51ff004 && w[1] == c->patched)
+        write_far(c->address, c->previous, c->replay[1]);
+    else if (!c->far && w[0] == c->patched)
         cfw_rvx_write(c->address, c->previous);
 }
 
@@ -452,4 +494,15 @@ u32 rvx_site_call(u32 id, u32 a, u32 b, u32 c)
                                s.address + 8 + ((int32_t)(s.word << 8) >> 6), s.argc & 15};
     cfw_rvx_unlock(irq);
     return walk(&ctx, args);
+}
+
+int rvx_site_argc(u32 id)
+{
+    for (unsigned i = 0; i < NAMED; i++)
+        if (named[i].id == id)
+            return named[i].kind == WORD || named[i].kind == INSERT ||
+                           named[i].kind == ENTRY_NORETURN
+                       ? -1
+                       : (int)named[i].argc;
+    return -1;
 }

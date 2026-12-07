@@ -74,7 +74,11 @@ def build_recipe(
         flush=True,
     )
     display = "Development" if version.startswith("0.0.0-dev") else version
-    defines = (f'-DCFW_VERSION_TEXT="{display}"', f'-DCFW_REVISION="{revision}"')
+    defines = (
+        f'-DCFW_VERSION_TEXT="{display}"',
+        f'-DCFW_REVISION="{revision}"',
+        f"-DCFW_BUILD_ID=0x{revision[:8]}u",
+    )
     trailer, spec = rvx_runtime.build_trailer(
         source, directory, symbols, prefix, jobs, defines
     )

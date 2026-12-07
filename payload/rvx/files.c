@@ -3,6 +3,7 @@
 #include "cfw.h"
 #include "osos.h"
 #include "directory.h"
+#include "../../rvx-sdk/rv_debug.h"
 #include "native/layout.h"
 #include "runtime.h"
 
@@ -215,6 +216,14 @@ int rvx_content_list(Pkg *p, const char *name, ListFn each, void *arg)
     return list(p, name, 1, each, arg);
 }
 
+static int decode(const uint8_t *src, u32 stored, uint8_t *out, u32 size)
+{
+    rvx_trace(RV_TRACE_DECODE_BEGIN, size);
+    int ok = rvx_decode(src, stored, out, size);
+    rvx_trace(RV_TRACE_DECODE_END, ok);
+    return ok;
+}
+
 static const struct entry *asset(Pkg *p, const char *name)
 {
     if (name) {
@@ -302,7 +311,7 @@ int rvx_asset_read(Pkg *p, const char *name, u32 offset, void *out, u32 n, u32 *
     return status;
 }
 
-void *rvx_asset_load(Pkg *p, const char *name, u32 *bytes)
+static void *load_asset(Pkg *p, const char *name, u32 *bytes)
 {
     const struct entry *e = asset(p, name);
     if (bytes)
@@ -326,7 +335,7 @@ void *rvx_asset_load(Pkg *p, const char *name, u32 *bytes)
         if (src && !cached)
             rvx_count_alloc(p, stored);
         ok = src && (cached || read_asset(p, e, src)) &&
-             rvx_decode(src, e->stored, out, e->size);
+             decode(src, e->stored, out, e->size);
         if (src && !cached) {
             rvx_count_free(p, stored);
             osos_import_free(src);
@@ -338,6 +347,14 @@ void *rvx_asset_load(Pkg *p, const char *name, u32 *bytes)
     }
     if (bytes)
         *bytes = e->size;
+    return out;
+}
+
+void *rvx_asset_load(Pkg *p, const char *name, u32 *bytes)
+{
+    rvx_trace(RV_TRACE_ASSET_BEGIN, p->owner);
+    void *out = load_asset(p, name, bytes);
+    rvx_trace(RV_TRACE_ASSET_END, p->owner);
     return out;
 }
 
@@ -447,7 +464,7 @@ static void *core_bitmap_load(const char *name, u32 *n)
     if (!src)
         goto done;
     if (file_read_exact(f, src, e.stored) && (out = rvx_alloc(NULL, e.size)) != NULL) {
-        int ok = e.codec ? rvx_decode(src, e.stored, out, e.size) : 1;
+        int ok = e.codec ? decode(src, e.stored, out, e.size) : 1;
         for (u32 i = 0; ok && !e.codec && i < e.size; i++)
             ((uint8_t *)out)[i] = src[i];
         if (!ok) {
@@ -481,7 +498,7 @@ void *rvx_bitmap_load(Pkg *p, const char *name, u32 *n)
                     raw = NULL;
                 } else {
                     bitmap = rvx_alloc(p, s.size);
-                    if (bitmap && !rvx_decode(raw, s.stored, bitmap, s.size)) {
+                    if (bitmap && !decode(raw, s.stored, bitmap, s.size)) {
                         rvx_free(p, bitmap);
                         bitmap = NULL;
                     }
