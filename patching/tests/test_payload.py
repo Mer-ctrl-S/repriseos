@@ -21,6 +21,7 @@ class PayloadTests(unittest.TestCase):
                 "store",
                 "osos_handoff",
                 "storage",
+                "reprise_directory",
                 "memory",
                 "recovery",
                 "panic_backlight",

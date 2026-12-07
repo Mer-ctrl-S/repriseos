@@ -2,6 +2,8 @@
 #include "osos.h"
 #include "patch.h"
 
+int cfw_reprise_reload_database(void *database);
+
 /* Flush the mounted filesystem as a writable file close does. Unmount waits
  * for every other volume user, including handles held by the reloaded library. */
 static int flush_volume(unsigned volume)
@@ -18,7 +20,7 @@ static int flush_volume(unsigned volume)
  * routine directly and must never consume a reboot request. */
 PATCH_ARM int cfw_disk_mode_reload(void *database)
 {
-    int result = ((int (*)(void *))OSOS_MEDIA_DATABASE_RELOAD)(database);
+    int result = cfw_reprise_reload_database(database);
     struct osos_path path;
     osos_path_init(&path, "iPod_Control\\Device\\RepriseReboot1.req");
     void *file;

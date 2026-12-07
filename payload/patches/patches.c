@@ -7,6 +7,11 @@
 PATCH_CALL(OSOS_DISK_MODE_RELOAD_CALL, OSOS_MEDIA_DATABASE_RELOAD,
            cfw_disk_mode_reload);
 
+PATCH_CALL(OSOS_RESOLVE_CHILD_CALL, OSOS_FAT_LOOKUP_CHILD, cfw_reprise_lookup);
+PATCH_CALL(OSOS_FAT_UNMOUNT_INVALIDATE_CALL, OSOS_FAT_INVALIDATE_VOLUME,
+           cfw_reprise_invalidate_volume);
+PATCH_CALL(OSOS_FAT_WRITE_CALL, OSOS_FAT_WRITE_SECTORS, cfw_reprise_volume_write);
+
 /* Shared Settings hooks */
 PATCH_POINTER(OSOS_SETTINGS_PROPERTY_SLOT, OSOS_SETTINGS_PROPERTY,
               cfw_settings_property);
