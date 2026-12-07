@@ -56,7 +56,24 @@ pub(crate) fn context() -> Result<Context> {
     Context::new().map_err(|e| usb_error("context", e))
 }
 
-pub(crate) fn candidates(context: &Context) -> Result<Vec<(Device<Context>, DeviceInfo)>> {
+/// Port path recorded when the operating system reports none.
+///
+/// On some Macs libusb gets no USB location for the iPod (it reports bus 0 and an
+/// empty port list). The installer then cannot tell ports apart, so it accepts the
+/// device only while exactly one matching iPod is connected (see `same_port`).
+pub const UNKNOWN_PORT: &[u8] = &[0xff];
+
+pub(crate) fn port_path<T: UsbContext>(device: &Device<T>) -> Result<Vec<u8>> {
+    let ports = device
+        .port_numbers()
+        .map_err(|e| usb_error("port path", e))?;
+    if ports.is_empty() && cfg!(target_os = "macos") {
+        return Ok(UNKNOWN_PORT.to_vec());
+    }
+    Ok(ports)
+}
+
+fn candidates(context: &Context) -> Result<Vec<(Device<Context>, DeviceInfo)>> {
     let devices = context.devices().map_err(|e| usb_error("enumeration", e))?;
     let mut found = Vec::new();
     for device in devices.iter() {
@@ -78,9 +95,7 @@ pub(crate) fn candidates(context: &Context) -> Result<Vec<(Device<Context>, Devi
                 bus: device.bus_number(),
                 address: device.address(),
             },
-            port_path: device
-                .port_numbers()
-                .map_err(|e| usb_error("port path", e))?,
+            port_path: port_path(&device)?,
             vendor_id: desc.vendor_id(),
             product_id: desc.product_id(),
             mode,

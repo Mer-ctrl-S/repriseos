@@ -382,7 +382,19 @@ fn return_record_ok(record: &[u8; 64]) -> Result<()> {
 fn returned(info: &DeviceInfo, nonce: &[u8; 16]) -> Result<(Session, [u8; 64])> {
     let deadline = Instant::now() + Duration::from_secs(45);
     loop {
-        for candidate in crate::discover()? {
+        let candidates = crate::discover()?;
+        if info.port_path == crate::usb::UNKNOWN_PORT
+            && candidates
+                .iter()
+                .filter(|c| c.dfu_candidate && same_port(info, c.selector.bus, &c.port_path))
+                .count()
+                > 1
+        {
+            return Err(invalid(
+                "The operating system does not report USB ports for this iPod, so only one iPod may be connected during installation. Disconnect the other iPods and try again.",
+            ));
+        }
+        for candidate in candidates {
             if !candidate.dfu_candidate
                 || !same_port(info, candidate.selector.bus, &candidate.port_path)
             {
