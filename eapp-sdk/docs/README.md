@@ -49,6 +49,10 @@ const struct eapp eapp_application = {
 ```make
 ID := hello
 NAME := Hello
+VERSION := 1.0
+AUTHOR := Your Name
+LICENSE := MIT
+REPOSITORY := https://github.com/you/games
 KIND := game          # game or app: the root that eapp-pack --zip uses
 SOURCES := main.c
 ICON := icon.png

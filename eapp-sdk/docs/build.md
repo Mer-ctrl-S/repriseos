@@ -10,7 +10,10 @@ An app's `Makefile` sets the variables below and includes `$(SDK)/eapp.mk`. `mak
 | `SOURCES` | C sources, built freestanding without a C library |
 | `ICON` | A 55 x 55 8-bit RGB or RGBA PNG |
 | `HEAP_KIB` | The app's heap in KiB, 5120 by default. The host treats larger values as 5120 |
-| `VERSION` | The manifest's version, 1.0 by default |
+| `VERSION` | The manifest's version, 1 to 31 printable ASCII characters |
+| `AUTHOR` | Who made the package, at most 63 UTF-8 bytes |
+| `LICENSE` | The package's SPDX licence id, such as `MIT`. One id, not an expression |
+| `REPOSITORY` | An `https://` URL of at most 167 characters where people report problems. One repository can hold several packages |
 | `FILES` | Data files copied into the package. Each keeps its relative path, and the app reads it by that path |
 | `IMAGES` | PNGs packed as RGB565 pictures. `art/tiles.png` becomes `art/tiles.eimg`. Transparent pixels become the colour key. `images.h` gets `EAPP_IMAGE_TILES`, `EAPP_IMAGE_TILES_WIDTH` and `EAPP_IMAGE_TILES_HEIGHT` |
 | `IMAGES_ALPHA` | PNGs packed as RGBA4444 textures for [OpenGL ES](opengl.md) |

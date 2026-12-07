@@ -1,6 +1,10 @@
 # SPDX-License-Identifier: GPL-3.0-only
 ID := reprise-nes
 NAME := NES
+VERSION := 1.0
+AUTHOR := RepriseOS contributors
+LICENSE := GPL-3.0-only
+REPOSITORY := https://github.com/RepriseOS/repriseos
 ICON := assets/nes-icon.png
 HEAP_KIB := 5120
 ENGINE := vendor/infones/src

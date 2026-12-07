@@ -10,6 +10,9 @@
 #   ICON := icon.png             # 55 x 55 PNG shown in the list
 #   HEAP_KIB := 5120             # the heap the host gives the app
 #   VERSION := 1.0               # the package's version in its manifest
+#   AUTHOR := Someone            # who made it, in its manifest
+#   LICENSE := MIT               # its SPDX licence id, in its manifest
+#   REPOSITORY := https://github.com/someone/games  # where to report problems
 #   FILES := sounds/beep.wav     # data files packed under their relative paths
 #   IMAGES := art/tiles.png      # PNGs packed as RGB565 pictures with a colour
 #                                # key for transparent pixels; images.h names them
@@ -42,8 +45,13 @@ CROSS_COMPILE ?= arm-elf-eabi-
 OUT ?= build
 KIND ?= game
 HEAP_KIB ?= 5120
-VERSION ?= 1.0
+# The package's fields come from the Makefile or the command line, never from
+# the shell's environment.
+$(foreach v,VERSION AUTHOR LICENSE REPOSITORY,\
+    $(if $(filter environment%,$(origin $(v))),$(eval $(v) :=)))
 EAPP_WERROR ?= -Werror
+# --<option> '<value>', single-quoted for the shell.
+eapp_field = --$(1) '$(subst ','\'',$($(2)))'
 # The firmware symbols header: the host interface ids, types and image limits.
 EAPP_SYMBOLS := $(SDK)/firmware/osos-2.0.5.h
 EAPP_HEADER_BYTES := $(shell grep -E '^\#define GameImageHeader_bytes ' $(EAPP_SYMBOLS) | cut -d' ' -f3)
@@ -54,6 +62,10 @@ endif
 $(if $(ID),,$(error ID names the package folder))
 $(if $(NAME),,$(error NAME is what Extras lists))
 $(if $(ICON),,$(error ICON names a 55 x 55 PNG))
+$(if $(VERSION),,$(error VERSION is the package's version, such as 1.0))
+$(if $(AUTHOR),,$(error AUTHOR is who made the package))
+$(if $(LICENSE),,$(error LICENSE is the package's SPDX licence id))
+$(if $(REPOSITORY),,$(error REPOSITORY is an https:// URL where people report problems))
 
 CC := $(CROSS_COMPILE)gcc
 AR := $(CROSS_COMPILE)ar
@@ -189,9 +201,11 @@ $(OUT)/$(ID).eapp: $(OUT)/$(ID).elf
 all: $(OUT)/$(ID)/Manifest.plist
 
 $(OUT)/$(ID)/Manifest.plist: $(OUT)/$(ID).eapp $(ICON) $(FILES) $(NAMES) $(EAPP_PICTURE_FILES) \
-		$(EAPP_MODULE_ELFS)
+		$(EAPP_MODULE_ELFS) $(firstword $(MAKEFILE_LIST))
 	python3 $(SDK)/eapp-pack --kind $(KIND) --id $(ID) --name "$(NAME)" \
-	    $(if $(NAMES),--names $(NAMES)) --version "$(VERSION)" \
+	    $(if $(NAMES),--names $(NAMES)) $(call eapp_field,version,VERSION) \
+	    $(call eapp_field,author,AUTHOR) $(call eapp_field,license,LICENSE) \
+	    $(call eapp_field,repository,REPOSITORY) \
 	    --image $< --icon $(ICON) --symbols $(EAPP_SYMBOLS) \
 	    --heap-kib $(HEAP_KIB) --out $(OUT) $(EAPP_PICTURES) \
 	    $(if $(strip $(MODULES)),--elf $(OUT)/$(ID).elf --prefix $(CROSS_COMPILE) \

@@ -5,7 +5,8 @@
 
     eapp-pack --kind game --id hello --name Hello --image build/hello.eapp \\
         --icon icon.png --symbols firmware/osos-2.0.5.h --heap-kib 5120 \\
-        --out build [FILE ...]
+        --version 1.0 --author 'Your Name' --license MIT \\
+        --repository https://github.com/you/games --out build [FILE ...]
 
 writes build/hello/ with Manifest.plist, hello.eapp, hello.raw.lcd5 (the 55 x 55
 RGB565 icon from the PNG), every FILE under its relative path, which is the
@@ -24,8 +25,8 @@ the image what those module objects use of it, leaving out what they and
 --libgcc define, and stops.
 
 The image checks come from the SDK's symbols header (--symbols). The module is
-importable: validate_image, manifest, read_names, artwork and write_entry serve
-an app with a packaging script of its own.
+importable: validate_image, check_metadata, manifest, read_names, artwork and
+write_entry serve an app with a packaging script of its own.
 """
 
 import argparse
@@ -43,7 +44,14 @@ from pathlib import Path
 ROOTS = {"game": "Reprise/Games", "app": "Reprise/Apps"}
 ICON_SIDE = 55
 ICON_STRIDE = ICON_SIDE * 2 + 2
-VERSION = "1.0"  # The package's Version when the app names none.
+# What Manifest.plist says about the package besides its name and version:
+# the plist key and the pattern its value matches.
+METADATA = {
+    "author": ("Author", None),
+    "license": ("License", re.compile(r"[A-Za-z0-9.+-]{1,31}")),
+    "repository": ("Repository", re.compile(r"https://[!-~]{1,159}")),
+}
+VERSION_PATTERN = re.compile(r"[ -~]{1,31}")
 # The locales of the Settings > Language list, which the host compares with
 # the keys of LocalizedNames.
 LOCALES = (
@@ -150,6 +158,33 @@ def check_names(names):
             raise ValueError(f"the name for {locale} must be a non-empty string")
 
 
+def check_metadata(version, metadata):
+    """Raises ValueError for a version or metadata the package cannot carry:
+    the version is 1 to 31 printable ASCII characters, and metadata has every
+    key of METADATA. The author is at most 63 UTF-8 bytes without control
+    characters, the licence an SPDX id, the repository an https:// URL of at
+    most 167 characters."""
+    if not isinstance(version, str) or not VERSION_PATTERN.fullmatch(version):
+        raise ValueError("the version must be 1 to 31 printable ASCII characters")
+    for key in METADATA:
+        if key not in metadata:
+            raise ValueError(f"the {key} is missing")
+    for key, value in metadata.items():
+        if key not in METADATA:
+            raise ValueError(f"{key} is not a package field")
+        pattern = METADATA[key][1]
+        if not isinstance(value, str) or not value:
+            raise ValueError(f"the {key} must be a non-empty string")
+        if pattern and not pattern.fullmatch(value):
+            raise ValueError(f"the {key} {value!r} is not valid")
+        if not pattern and (
+            len(value.encode()) > 63 or any(ord(c) < 32 or ord(c) == 127 for c in value)
+        ):
+            raise ValueError(
+                "the author must be at most 63 UTF-8 bytes without control characters"
+            )
+
+
 def read_names(path):
     """The names per locale of a names.toml file, checked."""
     import tomllib  # Python 3.11, needed only for --names
@@ -170,11 +205,14 @@ def manifest(
     artwork,
     contents,
     heap_kib,
-    version=VERSION,
+    version,
+    metadata,
     localized_names=None,
 ):
     """Manifest.plist as XML: `contents` maps a path to its bytes,
-    `localized_names` a locale to the name listed in that language."""
+    `localized_names` a locale to the name listed in that language, `metadata`
+    a key of METADATA to its value. Raises ValueError as check_metadata does."""
+    check_metadata(version, metadata)
     platform = {
         "PlatformVersion": 1,
         "BuildID": 1,
@@ -189,6 +227,7 @@ def manifest(
             "BuildIdentifier": package_id,
             "GUID": package_id,
             "Version": version,
+            **{METADATA[key][0]: metadata[key] for key in METADATA},
             "HeapSize": heap_kib,
             "UserDataPath": package_id,
             "Files": [
@@ -684,7 +723,8 @@ def package(
     heap_kib,
     files,
     symbols,
-    version=VERSION,
+    version,
+    metadata,
     localized_names=None,
     pictures=(),
     packs=(),
@@ -737,6 +777,7 @@ def package(
         contents,
         heap_kib,
         version,
+        metadata,
         localized_names,
     )
     return {"Manifest.plist": plist, **contents}
@@ -758,7 +799,12 @@ def main():
         help="the SDK's osos-2.0.5.h, for what the host checks in an image",
     )
     parser.add_argument("--heap-kib", type=int)
-    parser.add_argument("--version", default=VERSION, help="the package's Version")
+    parser.add_argument("--version", help="the package's Version")
+    parser.add_argument("--author", help="who made the package")
+    parser.add_argument("--license", help="the package's SPDX licence id")
+    parser.add_argument(
+        "--repository", help="an https:// URL where people report problems"
+    )
     parser.add_argument("--out", type=Path, default=Path("build"))
     parser.add_argument("--zip", action="store_true", help="also write <out>/<id>.zip")
     parser.add_argument(
@@ -840,6 +886,10 @@ def main():
                 ("--icon", args.icon),
                 ("--symbols", args.symbols),
                 ("--heap-kib", args.heap_kib),
+                ("--version", args.version),
+                ("--author", args.author),
+                ("--license", args.license),
+                ("--repository", args.repository),
             )
             if value is None
         ]
@@ -872,6 +922,7 @@ def main():
             args.files,
             args.symbols,
             args.version,
+            {key: getattr(args, key) for key in METADATA if getattr(args, key)},
             names,
             pictures,
             packs,

@@ -2,7 +2,8 @@
 # SPDX-License-Identifier: GPL-3.0-only
 """Check eapp-pack's module packing against readelf and nm output in the
 cross tools' format: which relocations it keeps, refuses and leaves alone, the
-.emod it writes, the alignment and build id it reads and the extern script:
+.emod it writes, the alignment and build id it reads, the extern script and
+the manifest's version, author, licence and repository:
 python3 tests/package_test.py."""
 
 import struct
@@ -138,4 +139,41 @@ script = pack.module_externs(
     ["memset", "frames", "__aeabi_idiv", "step"], ["step", "__aeabi_idiv"]
 )
 assert script.splitlines()[1:] == ["EXTERN(frames)", "EXTERN(memset)"]
+metadata = {
+    "author": "Someone",
+    "license": "GPL-3.0-or-later",
+    "repository": "https://example.com/hello",
+}
+
+
+def with_field(key, value):
+    return {**metadata, key: value}
+
+
+pack.check_metadata("2.1 beta", metadata)
+longest = {"author": "é" * 31, "license": "MIT", "repository": "https://" + "a" * 159}
+pack.check_metadata("v" * 31, longest)
+for version in ("", "v" * 32, "1.0\n"):
+    raises("version must be", pack.check_metadata, version, metadata)
+for key, value, text in (
+    ("author", "é" * 32, "author must be"),
+    ("author", "a\tb", "author must be"),
+    ("author", "", "must be a non-empty string"),
+    ("license", 3, "must be a non-empty string"),
+    ("license", "GPL 3", "license 'GPL 3'"),
+    ("repository", longest["repository"] + "a", "repository"),
+    ("repository", "http://x.org", "repository"),
+    ("homepage", "x", "homepage is not"),
+):
+    raises(text, pack.check_metadata, "1.0", with_field(key, value))
+files = ("Hello", "hello", "hello.eapp", "hello.raw.lcd5", {}, 256)
+raises("homepage is not", pack.manifest, *files, "1.0", with_field("homepage", "x"))
+plist = pack.plistlib.loads(pack.manifest(*files, "2.0", metadata))
+assert plist["Version"] == "2.0"
+assert [plist[key] for key in ("Author", "License", "Repository")] == list(
+    metadata.values()
+)
+for key in metadata:
+    missing = {k: v for k, v in metadata.items() if k != key}
+    raises(f"the {key} is missing", pack.manifest, *files, "1.0", missing)
 print("package_test passed")
