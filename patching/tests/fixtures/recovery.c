@@ -210,6 +210,7 @@ static void quarantine(void)
            stored_marks[0].content == 0x9999);
     assert(cfw_recovery_valid() && retained.written);
     assert(strstr(report_file()->data, "Attributed owner: 1234ABCD\n"));
+    assert(strstr(report_file()->data, "SP: 00000000\nCaller LR: 00000000\nStack words: "));
     assert(strstr(report_file()->data, "Extension: Crashy Extension\n"));
     assert(strstr(report_file()->data, "Extension ID: org.example.crashy\n"));
     assert(strstr(report_file()->data, "File: crashy.rvx\n"));

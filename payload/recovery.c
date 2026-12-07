@@ -158,7 +158,7 @@ static uint32_t format(char *buffer)
         "R0",   "R1",           "R2",          "R3",   "R4",         "R5",
         "R6",   "R7",           "R8",          "R9",   "R10",        "R11",
         "R12",  "Exception LR", "Type",        "CPSR", "SPSR",       "DFSR",
-        "DFAR", "IFSR",         "Frame valid", "SP",   "Stack words"};
+        "DFAR", "IFSR",         "Frame valid", "SP",   "Caller LR",  "Stack words"};
     const volatile uint32_t *w = (const volatile uint32_t *)&CFW_CRASH_RECORD->frame;
     for (unsigned i = 0; i < sizeof labels / sizeof *labels; i++)
         p = word(p, labels[i], w[i]);

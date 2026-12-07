@@ -30,6 +30,7 @@ typedef char frame_layout_check
              offsetof(struct panic_frame, exception_lr) == PANIC_EXLR &&
              offsetof(struct panic_frame, valid) == PANIC_VALID &&
              offsetof(struct panic_frame, sp) == PANIC_SP &&
+             offsetof(struct panic_frame, caller) == PANIC_CALLER &&
              offsetof(struct panic_frame, stack_count) == PANIC_STACK_COUNT &&
              offsetof(struct panic_frame, stack) == PANIC_STACK
          ? 1
@@ -408,6 +409,8 @@ static void render_line(const struct panic_frame *frame)
     } else {
         text(12, 168, 1, "SAVED REGISTERS UNAVAILABLE");
     }
+    field(12, 224, 1, "CALL", frame->caller);
+    field(166, 224, 1, "SP", frame->sp);
 }
 
 void cfw_panic_screen(const struct panic_frame *frame)

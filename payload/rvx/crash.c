@@ -55,6 +55,8 @@ int rvx_crash_owner(const struct panic_frame *f, struct cfw_crash_owner *out)
     Pkg *p = running();
     if (!p)
         p = owner_of(f->exception_lr);
+    if (!p)
+        p = owner_of(f->caller);
     for (u32 i = 0; !p && f->valid && i < 13; i++)
         p = owner_of(f->registers[i]);
     for (u32 i = 0; !p && i < f->stack_count && i < PANIC_STACK_WORDS; i++)

@@ -13,8 +13,9 @@
 #define PANIC_IFSR 76
 #define PANIC_VALID 80
 #define PANIC_SP 84
-#define PANIC_STACK_COUNT 88
-#define PANIC_STACK 92
+#define PANIC_CALLER 88
+#define PANIC_STACK_COUNT 92
+#define PANIC_STACK 96
 #define PANIC_STACK_WORDS 12
 #define PANIC_FRAME_BYTES (PANIC_STACK + PANIC_STACK_WORDS * 4)
 
@@ -32,6 +33,7 @@ struct panic_frame {
     uint32_t ifsr;
     uint32_t valid;
     uint32_t sp;
+    uint32_t caller; /* LR of the interrupted mode on a CPU exception */
     uint32_t stack_count;
     uint32_t stack[PANIC_STACK_WORDS];
 };

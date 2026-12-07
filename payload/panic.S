@@ -47,6 +47,21 @@ cfw_panic_entry:
     str r3, [r4, #PANIC_DFAR]
     mrc p15, 0, r3, c5, c0, 1
     str r3, [r4, #PANIC_IFSR]
+    /* The interrupted mode's SP and LR, from that mode with interrupts masked;
+     * User mode's are read in System mode. After a call through a register
+     * (blx) the LR is the return address in the calling function. */
+    mrs r3, spsr
+    and r3, r3, #0x1f
+    cmp r3, #0x10
+    moveq r3, #0x1f
+    orr r3, r3, #0xc0
+    mrs r2, cpsr
+    msr cpsr_c, r3
+    mov r3, sp
+    mov r6, lr
+    msr cpsr_c, r2
+    str r3, [r4, #PANIC_SP]
+    str r6, [r4, #PANIC_CALLER]
 
     b panic_validate_frame
 panic_software:
@@ -81,7 +96,8 @@ panic_copy:
     str r3, [r4, #PANIC_VALID]
     ldr r1, [r4, #PANIC_TYPE]
     cmp r1, #8
-    bne panic_render
+    ldrne r0, [r4, #PANIC_SP]
+    bne panic_stack
     add r0, r0, #56
     str r0, [r4, #PANIC_SP]
 panic_stack:
